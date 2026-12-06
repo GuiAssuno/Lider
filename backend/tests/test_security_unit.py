@@ -68,11 +68,17 @@ async def test_riot_client_fake_is_deterministic() -> None:
 
 
 def test_schema_validations() -> None:
-    reg = RegisterRequest(email="  Coach@Lider.GG ", password="password123")
+    reg = RegisterRequest(email="  Coach@Lider.GG ", password="password123", nick=" Coach ", tag="#BR1")
     assert reg.email == "coach@lider.gg"
+    assert reg.nick == "Coach"
+    assert reg.tag == "BR1"
+    assert reg.region == "BR"
 
     with pytest.raises(ValidationError):
-        RegisterRequest(email="coach@lider.gg", password="curta")
+        RegisterRequest(email="coach@lider.gg", password="curta", nick="Coach", tag="BR1")
+
+    with pytest.raises(ValidationError):
+        RegisterRequest(email="coach@lider.gg", password="password123")
 
     linked = LinkRiotAccountRequest(nick="  Faker ", tag="#KR1", region="kr")
     assert linked.nick == "Faker"
@@ -85,3 +91,8 @@ def test_schema_validations() -> None:
     too_many = [TeamMemberIn(nick=f"P{i}", tag="BR1") for i in range(MAX_MEMBERS_PER_TEAM + 1)]
     with pytest.raises(ValidationError):
         TeamSaveRequest(name="Mega Time", tag="MEGA", members=too_many)
+
+    assert TeamMemberIn(nick="A", tag="BR1", role="jg").role == "Jungle"
+    assert TeamMemberIn(nick="A", tag="BR1", role="ADC").role == "ADC"
+    with pytest.raises(ValidationError):
+        TeamMemberIn(nick="A", tag="BR1", role="Coach")

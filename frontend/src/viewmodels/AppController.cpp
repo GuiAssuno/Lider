@@ -47,16 +47,20 @@ void AppController::login(const QString &email, const QString &password)
     backend()->loginWithCredentials(email.trimmed(), password);
 }
 
-void AppController::registerAccount(const QString &email, const QString &password)
+void AppController::registerAccount(const QString &email, const QString &password,
+                                    const QString &nick, const QString &tag, const QString &region)
 {
-    setError({}); setLoading(true);
-    backend()->registerWithCredentials(email.trimmed(), password);
-}
-
-void AppController::loginWithRiot()
-{
-    setError({}); setLoading(true);
-    backend()->loginWithRiot();
+    setError({});
+    const QString cleanNick = nick.trimmed();
+    const QString cleanTag = tag.trimmed().remove('#');
+    if (!email.contains('@')) { setError(tr("Informe um e-mail válido.")); return; }
+    if (password.size() < 8) { setError(tr("A senha deve ter pelo menos 8 caracteres.")); return; }
+    if (cleanNick.isEmpty() || cleanTag.isEmpty()) {
+        setError(tr("Informe o Nick e a Tag da sua conta Riot."));
+        return;
+    }
+    setLoading(true);
+    backend()->registerWithCredentials(email.trimmed(), password, cleanNick, cleanTag, region);
 }
 
 void AppController::restoreSession()
@@ -218,7 +222,8 @@ void AppController::onResponse(IBackendService::Endpoint ep, const QVariantMap &
         else setActiveInternal(wanted);
         break;
     }
-    case E::SaveTeam:   emit toast(tr("Time salvo.")); refreshTeams(); break;
+    case E::SaveTeam:   setLoading(false); emit toast(tr("Time salvo.")); refreshTeams(); break;
+    case E::UploadLogo: emit toast(tr("Logo atualizado.")); refreshTeams(); break;
     case E::DeleteTeam: emit toast(tr("Time excluído.")); refreshTeams(); break;
     case E::ActiveTeam: break;
     case E::Logout:     break;
@@ -238,6 +243,14 @@ void AppController::onFailure(IBackendService::Endpoint ep, const QString &messa
             setError(message);
             emit toast(message);
         }
+        return;
+    }
+    if (ep == E::UploadLogo) {
+        // Falha parcial: o time já foi salvo. Não desfaz; avisa e permite tentar de novo editando.
+        const QString msg = tr("Time salvo, mas o logo não pôde ser enviado: %1").arg(message);
+        setError(msg);
+        emit toast(msg);
+        refreshTeams();
         return;
     }
     if (ep == E::Login || ep == E::Register || ep == E::Me || ep == E::LinkAccount ||

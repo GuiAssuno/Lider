@@ -55,7 +55,8 @@ ScrollPage {
                         Layout.fillWidth: true
                         elide: Text.ElideRight
                         color: Theme.textDim; font.pixelSize: Theme.fontSm
-                        text: card.modelData.members.length + " jogadores · " + card.modelData.members.map(m => m.nick).join(", ")
+                        text: card.modelData.members.length + " jogadores · "
+                              + card.modelData.members.map(m => m.nick + (m.role ? " (" + m.role + ")" : "")).join(", ")
                     }
                 }
                 NeonButton { visible: !card.isActive; text: "Definir ativo"; onClicked: App.setActiveTeam(card.modelData.id) }

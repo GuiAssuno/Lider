@@ -62,7 +62,8 @@ frontend/
 │       └── training.json                # Contrato de GET /teams/{id}/training
 ├── src/
 │   ├── main.cpp                         # [Atual] Composition root (escolhe Mock / Routed / Http e LCU)
-│   ├── core/                            # [Atual] Contratos assíncronos desacoplados da implementação
+│   ├── core/                            # [Atual] Contratos assíncronos e infraestrutura base
+│   │   ├── AppLogger.{h,cpp}            # [Atual] Logs persistentes (lider.log) + captura de crashes nativos + singleton Logs
 │   │   ├── IBackendService.h            # Interface de comunicação com a API
 │   │   └── ILcuBridge.h                 # Interface da ponte local com o cliente do LoL
 │   ├── services/                        # Implementações concretas dos contratos
@@ -77,6 +78,7 @@ frontend/
 │       ├── BaseController.h             # Estado base (loading, error)
 │       ├── AppController.{h,cpp}        # Sessão, perfil, times, navegação e status LCU
 │       ├── AnalysisController.{h,cpp}   # Análise do time e perfil individual do jogador
+│       ├── MatchesController.{h,cpp}    # [Atual] Histórico paginado (20 em 20) e detalhe completo da partida
 │       ├── DraftController.{h,cpp}      # Draft ao vivo/manual, simulação, debounce e sequência (seq)
 │       └── TrainingController.{h,cpp}   # Diagnósticos, metas e evolução
 └── qml/
@@ -94,15 +96,18 @@ frontend/
     │   ├── ConfidenceRing.qml           ├── RankList.qml
     │   ├── DataTable.qml                ├── ResizeHandles.qml
     │   ├── EmptyState.qml               ├── ScrollPage.qml
-    │   ├── LcuStatusBadge.qml           ├── Sidebar.qml
+    │   ├── GoldAdvantageChart.qml       ├── Sidebar.qml
+    │   ├── LcuStatusBadge.qml           ├── SidebarItem.qml
     │   ├── LoadingBar.qml               ├── SidebarItem.qml
     │   ├── NeonButton.qml               ├── Sparkline.qml
     │   ├── NeonCard.qml                 ├── StatCard.qml
-    │   ├── NeonPopup.qml                ├── TeamHeader.qml
-    │   ├── TitleBar.qml                 └── Toast.qml
+    │   ├── NeonComboBox.qml             ├── TeamHeader.qml
+    │   ├── NeonPopup.qml                ├── TitleBar.qml
+    │   └── Toast.qml
     ├── dialogs/                         # [Atual] Modais reutilizáveis
     │   ├── ChampionPicker.qml
     │   ├── ConfirmDialog.qml
+    │   ├── LogViewerDialog.qml          # [Atual] Visualizador in-app de erros, avisos e acesso à pasta de logs
     │   ├── ProfileDialog.qml
     │   ├── TeamEditorDialog.qml
     │   └── GoalEditorDialog.qml         # [Etapa 10] Criação/edição de metas de treino
@@ -111,6 +116,8 @@ frontend/
         ├── NoTeamPage.qml
         ├── TeamsPage.qml
         ├── AnalysisPage.qml
+        ├── MatchHistoryPage.qml         # [Atual] Lista paginada (rolagem infinita de 20 em 20) de partidas conjuntas
+        ├── MatchDetailView.qml          # [Atual] Placar 5v5, objetivos, ouro/min, danos, cronologia de itens e ordem de skills
         ├── analysis/
         │   ├── ElencoTab.qml
         │   ├── GeneralTab.qml
@@ -149,8 +156,8 @@ backend/
 │   │   ├── __init__.py           # [Atual - Etapa 2]
 │   │   ├── auth.py               # [Atual - Etapa 2] POST /auth/register, /auth/login, /auth/refresh, /auth/logout
 │   │   ├── me.py                 # [Atual - Etapa 2] GET /me, PUT /me/riot-account, PUT /me/active-team
-│   │   ├── teams.py              # [Atual - Etapa 2] GET/POST /teams, PUT/DELETE /teams/{id} (+ logo na Etapa 4)
-│   │   ├── sync.py               # [Etapa 5] POST /teams/{id}/sync, GET /teams/{id}/sync/status
+│   │   ├── teams.py              # [Atual - Etapa 2/4] GET/POST /teams, PUT/DELETE /teams/{id}, POST /teams/{id}/logo
+│   │   ├── matches.py            # [Atual - Etapa 5] POST /teams/{id}/sync, GET /teams/{id}/matches, GET /teams/{id}/matches/{match_id}
 │   │   ├── analysis.py           # [Etapa 6] GET /teams/{id}/analysis, GET /teams/{id}/players/{puuid}
 │   │   ├── draft.py              # [Etapa 7] GET /draft/catalog, POST /teams/{id}/draft/analyze
 │   │   ├── training.py           # [Etapa 10] GET /teams/{id}/training, CRUD /teams/{id}/goals
@@ -160,8 +167,11 @@ backend/
 │       ├── riot_client.py        # [Atual - Etapa 2] Resolução Nick#Tag -> PUUID (modos fake e real)
 │       ├── auth_service.py       # [Atual - Etapa 2] Cadastro, login, rotação de refresh token, vínculo Riot
 │       ├── team_service.py       # [Atual - Etapa 2] CRUD de times, isolamento por dono, deduplicação e ordem
-│       ├── logo_service.py       # [Etapa 4] Validação real Pillow, recodificação WebP 512px com preenchimento
-│       ├── storage_service.py    # [Etapa 4] Abstração de armazenamento (pasta local em dev -> S3/R2 em prod)
+│       ├── logo_service.py       # [Atual - Etapa 4] Validação real Pillow, recodificação PNG 512px com preenchimento
+│       ├── storage_service.py    # [Atual - Etapa 4] Abstração de armazenamento (pasta local em dev -> S3/R2 em prod)
+│       ├── rate_limit.py         # [Atual - Etapa 4] Limite de envios por usuário (janela deslizante em memória)
+│       ├── lol_static.py         # [Atual - Etapa 5] Catálogo estático de campeões, habilidades, itens, feitiços, runas e filas
+│       ├── match_service.py      # [Atual - Etapa 5] Coleta match-v5 + timeline, cruzamento (2+ juntos), paginação e detalhe
 │       ├── analysis_service.py   # [Etapa 6] Leitura de instantâneos de análise por período e jogador
 │       ├── draft_engine.py       # [Etapa 7] Função pura de classificação de composição, regras e sugestões
 │       └── training_service.py   # [Etapa 10] Diagnósticos, metas sustentadas e evolução
@@ -169,10 +179,16 @@ backend/
 │   └── logos/                    # Arquivos <uuid>.webp servidos em desenvolvimento
 ├── migrations/                   # Scripts SQL versionados aplicados em ordem numérica
 │   ├── 001_init.sql              # [Atual - Etapa 2] Esquema inicial corrigido (usuarios, atletas, refresh_tokens, times, time_membros, campeoes, partidas)
-│   ├── 002_collector_and_summaries.sql  # [Etapas 5/6] Fila de tarefas, marca d'água, objetivos/bans, membros por partida, instantâneos
-│   └── 003_training.sql          # [Etapa 10] Referências por função/elo, regras de diagnóstico, metas e histórico de progresso
+│   ├── 002_usuarios_puuid_unico.sql     # [Atual] Uma conta Riot (PUUID) por usuário (cadastro exige Nick#Tag)
+│   ├── 003_update_campeao_tags.sql      # [Atual] Atualiza campeao_tags para os 10 eixos de data/eixos.json
+│   ├── 004_time_membros_rota.sql        # [Atual] Adiciona coluna rota (Top/Jungle/Mid/ADC/Sup) em time_membros
+│   ├── 005_atletas_elo.sql              # [Atual] Adiciona coluna elo_maior em atletas (league-v4)
+│   ├── 006_match_history_details.sql    # [Atual] Histórico conjunto, detalhes_json (JSONB) e partida_time_membros
+│   ├── 007_analysis_snapshots.sql       # [Etapa 6] Instantâneos de análise por período
+│   └── 008_training.sql          # [Etapa 10] Referências por função/elo, regras de diagnóstico, metas e histórico de progresso
 ├── scripts/
 │   ├── migrate.py                # [Atual - Etapa 2] Executor idempotente de migrações SQL com tabela schema_migrations
+│   ├── seed_champions.py         # [Atual] Popula/atualiza `campeoes` e `campeao_tags` a partir de data/champs.json e data/eixos.json
 │   ├── sync_ddragon.py           # [Etapa 7] Sincronização manual/agendada do catálogo Data Dragon
 │   └── import_champion_tags.py   # [Etapa 7] Validação e carga da planilha/JSON de características dos campeões
 ├── worker/                       # [Etapa 5] Processo separado da API (reaproveita app/config.py e app/db.py)
@@ -194,8 +210,8 @@ backend/
     ├── test_security_unit.py     # Testes unitários sem banco (Argon2id, JWT, Riot fake, validações)
     ├── test_auth.py              # Integração: cadastro, login, refresh uso único, reuso, logout, /me, vínculo Riot
     ├── test_teams.py             # Integração: CRUD times, time ativo, isolamento entre donos, regras de membros
-    ├── test_logos.py             # [Etapa 4] Upload, validações maliciosas, troca e limpeza
-    ├── test_worker.py            # [Etapa 5] Respostas gravadas, servidor falso Riot (429/5xx), idempotência
+    ├── test_logos.py             # [Atual - Etapa 4] Upload, validações maliciosas, troca e limpeza
+    ├── test_matches.py           # [Atual - Etapa 5] Timeline (ITEM_UNDO, compras, skills 1..18), paginação sem repetição e detalhe
     ├── test_analysis.py          # [Etapa 6] Banco sintético com cálculos conferidos à mão
     ├── test_draft_engine.py      # [Etapa 7] Casos de referência, propriedades e bordas do motor
     └── test_training.py          # [Etapa 10] Métricas, regras, metas sustentadas e coerência
@@ -248,7 +264,7 @@ docs/
 | **1 — Frontend com mock** | `frontend/` | Concluída |
 | **2 — API Login e Times** | `backend/app/`, `backend/migrations/001_init.sql`, `backend/scripts/migrate.py`, `backend/tests/` | Concluída |
 | **3 — Launcher conectado à API** | `frontend/src/services/HttpBackendService.*`, `RoutedBackendService.*`, `TokenStore.*`, `IBackendService.h`, `AppController.*` | Concluída |
-| **4 — Upload de logo** | `backend/app/services/{logo,storage}_service.py`, `backend/storage/`, `frontend/src/services/HttpBackendService.*` | Planejada |
+| **4 — Upload de logo** | `backend/app/services/{logo,storage}_service.py`, `backend/storage/`, `frontend/src/services/HttpBackendService.*` | Concluída |
 | **5 — Coletor de partidas** | `backend/worker/`, `backend/migrations/002_*.sql`, `backend/app/routers/sync.py` | Planejada |
 | **6 — Agregações e Análise** | `backend/worker/aggregators/`, `backend/app/routers/analysis.py`, `backend/app/services/analysis_service.py` | Planejada |
 | **7 — Catálogo e Motor de Draft** | `data/champion_tags.*`, `backend/scripts/sync_ddragon.py`, `backend/app/services/draft_engine.py`, `backend/app/routers/draft.py` | Planejada |

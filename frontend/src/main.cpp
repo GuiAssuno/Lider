@@ -18,14 +18,21 @@
 //     --delay <ms>          tempo de espera antes da captura (padrão 2500)
 // =============================================================================
 #include <QCommandLineParser>
+#include <QDebug>
+#include <QDir>
 #include <QGuiApplication>
+#include <QNetworkAccessManager>
+#include <QNetworkDiskCache>
 #include <QQmlApplicationEngine>
+#include <QQmlNetworkAccessManagerFactory>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QStandardPaths>
 #include <QTimer>
 #include <memory>
 #include <qqml.h>
 
+#include "core/AppLogger.h"
 #include "services/HttpBackendService.h"
 #include "services/MockBackendService.h"
 #include "services/MockLcuBridge.h"
@@ -33,7 +40,28 @@
 #include "viewmodels/AnalysisController.h"
 #include "viewmodels/AppController.h"
 #include "viewmodels/DraftController.h"
+#include "viewmodels/MatchesController.h"
 #include "viewmodels/TrainingController.h"
+
+namespace {
+/// Cache persistente em disco para ícones do Data Dragon e logos (carregamento instantâneo).
+class CachedNetworkAccessManagerFactory : public QQmlNetworkAccessManagerFactory
+{
+public:
+    QNetworkAccessManager *create(QObject *parent) override
+    {
+        auto *nam = new QNetworkAccessManager(parent);
+        auto *cache = new QNetworkDiskCache(nam);
+        const QString dir = QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation))
+                                .filePath(QStringLiteral("net"));
+        QDir().mkpath(dir);
+        cache->setCacheDirectory(dir);
+        cache->setMaximumCacheSize(50 * 1024 * 1024);   // 50 MB
+        nam->setCache(cache);
+        return nam;
+    }
+};
+}
 
 int main(int argc, char *argv[])
 {
@@ -41,6 +69,10 @@ int main(int argc, char *argv[])
     QGuiApplication::setOrganizationName("Lider");
     QGuiApplication::setApplicationName("Lider Launcher");
     QGuiApplication::setApplicationVersion(LIDER_VERSION);
+
+    // Logger persistente + captura de crashes nativos (lider.log)
+    AppLogger logger;
+    logger.install();
 
     // Estilo "Basic": é o ideal para customização total e o mais leve em CPU/RAM.
     QQuickStyle::setStyle("Basic");
@@ -67,9 +99,12 @@ int main(int argc, char *argv[])
     IBackendService *backend = &mockBackend;
 
     if (!apiUrl.isEmpty()) {
+        qInfo() << "Conectando à API:" << apiUrl;
         httpBackend = std::make_unique<HttpBackendService>(apiUrl);
         routedBackend = std::make_unique<RoutedBackendService>(httpBackend.get(), &mockBackend);
         backend = routedBackend.get();
+    } else {
+        qInfo() << "Rodando em modo demonstração (mock — defina LIDER_API_URL para conectar à API).";
     }
 
     MockLcuBridge lcu;
@@ -77,22 +112,28 @@ int main(int argc, char *argv[])
     // ---- Controllers (ViewModels) ----
     AppController appCtl(backend, &lcu);
     AnalysisController analysis(backend);
+    MatchesController matches(backend);
     DraftController draft(backend, &lcu);
     TrainingController training(backend);
 
     // Trocar de time ativo propaga o contexto para todas as áreas (RNF-L03).
     QObject::connect(&appCtl, &AppController::activeTeamChanging, &app, [&](const QString &id) {
         analysis.setTeamId(id);
+        matches.setTeamId(id);
         draft.setTeamId(id);
         training.setTeamId(id);
     });
 
     qmlRegisterSingletonInstance("Lider.Core", 1, 0, "App", &appCtl);
     qmlRegisterSingletonInstance("Lider.Core", 1, 0, "Analysis", &analysis);
+    qmlRegisterSingletonInstance("Lider.Core", 1, 0, "Matches", &matches);
     qmlRegisterSingletonInstance("Lider.Core", 1, 0, "Draft", &draft);
     qmlRegisterSingletonInstance("Lider.Core", 1, 0, "Training", &training);
+    qmlRegisterSingletonInstance("Lider.Core", 1, 0, "Logs", &logger);
 
     QQmlApplicationEngine engine;
+    CachedNetworkAccessManagerFactory cacheFactory;
+    engine.setNetworkAccessManagerFactory(&cacheFactory);
     engine.addImportPath(QStringLiteral(":/qt/qml"));
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(-1); }, Qt::QueuedConnection);

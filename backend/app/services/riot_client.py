@@ -1,14 +1,21 @@
-"""Resolucao de contas Riot (Nick#Tag -> PUUID) em modo fake (dev) ou real."""
+"""Resolucao de contas Riot (Nick#Tag -> PUUID + maior elo) em modo fake ou real."""
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 import hashlib
+import logging
+from typing import Any
 from urllib.parse import quote
 
 import httpx
 
 from app.errors import AppError
+
+logger = logging.getLogger("lider.riot")
 
 _REGION_TO_CLUSTER: dict[str, str] = {
     "BR": "americas",
@@ -19,6 +26,80 @@ _REGION_TO_CLUSTER: dict[str, str] = {
     "KR": "asia",
 }
 
+_REGION_TO_PLATFORM: dict[str, str] = {
+    "BR": "br1",
+    "NA": "na1",
+    "LAN": "la1",
+    "EUW": "euw1",
+    "EUNE": "eun1",
+    "KR": "kr",
+}
+
+_TIER_ORDER: dict[str, int] = {
+    "IRON": 1,
+    "BRONZE": 2,
+    "SILVER": 3,
+    "GOLD": 4,
+    "PLATINUM": 5,
+    "EMERALD": 6,
+    "DIAMOND": 7,
+    "MASTER": 8,
+    "GRANDMASTER": 9,
+    "CHALLENGER": 10,
+}
+
+_TIER_PT: dict[str, str] = {
+    "IRON": "Ferro",
+    "BRONZE": "Bronze",
+    "SILVER": "Prata",
+    "GOLD": "Ouro",
+    "PLATINUM": "Platina",
+    "EMERALD": "Esmeralda",
+    "DIAMOND": "Diamante",
+    "MASTER": "Mestre",
+    "GRANDMASTER": "Grão-Mestre",
+    "CHALLENGER": "Desafiante",
+}
+
+_APEX_TIERS = {"MASTER", "GRANDMASTER", "CHALLENGER"}
+_DIVISION_ORDER: dict[str, int] = {"IV": 1, "III": 2, "II": 3, "I": 4}
+_RANKED_QUEUES = {"RANKED_SOLO_5x5", "RANKED_FLEX_SR"}
+
+
+def pick_highest_rank(entries: list[dict]) -> str:
+    """Retorna o maior elo (Solo/Duo ou Flex) formatado em portugues, ex.: 'Diamante II'."""
+    best_score: tuple[int, int, int] = (0, 0, -1)
+    best_label = ""
+
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        queue = str(entry.get("queueType") or "")
+        if queue and queue not in _RANKED_QUEUES:
+            continue
+
+        tier = str(entry.get("tier") or "").upper()
+        tier_rank = _TIER_ORDER.get(tier, 0)
+        if tier_rank == 0:
+            continue
+
+        division = str(entry.get("rank") or "").upper()
+        div_rank = 4 if tier in _APEX_TIERS else _DIVISION_ORDER.get(division, 0)
+        lp = int(entry.get("leaguePoints") or 0)
+
+        score = (tier_rank, div_rank, lp)
+        if score > best_score:
+            best_score = score
+            tier_pt = _TIER_PT[tier]
+            if tier in _APEX_TIERS:
+                best_label = f"{tier_pt} {lp} LP" if lp > 0 else tier_pt
+            elif division:
+                best_label = f"{tier_pt} {division}"
+            else:
+                best_label = tier_pt
+
+    return best_label or "Sem elo"
+
 
 @dataclass(frozen=True)
 class RiotAccount:
@@ -28,13 +109,14 @@ class RiotAccount:
     region: str
     level: int = 1
     icon_url: str = ""
+    highest_rank: str = ""
 
 
 class RiotClient:
-    """Resolve Nick#Tag em PUUID.
+    """Resolve Nick#Tag em PUUID e (em modo real) busca o maior elo via league-v4.
 
     - RIOT_MODE=fake: gera um PUUID deterministico a partir de Nick#Tag (sem rede).
-    - RIOT_MODE=real: consulta account-v1 da Riot API via HTTPS.
+    - RIOT_MODE=real: consulta account-v1 + league-v4 da Riot API via HTTPS.
     """
 
     def __init__(
@@ -76,7 +158,31 @@ class RiotClient:
             region=region,
             level=1,
             icon_url="",
+            highest_rank="",
         )
+
+    async def _fetch_highest_rank(
+        self,
+        client: httpx.AsyncClient,
+        *,
+        puuid: str,
+        region: str,
+    ) -> str:
+        """Consulta league-v4 (melhor esforco: nunca bloqueia o cadastro do time)."""
+        platform = _REGION_TO_PLATFORM.get(region, "br1")
+        url = (
+            f"https://{platform}.api.riotgames.com/lol/league/v4/entries/"
+            f"by-puuid/{quote(puuid, safe='')}"
+        )
+        try:
+            resp = await client.get(url, headers={"X-Riot-Token": self.api_key})
+            if resp.status_code == 200:
+                payload = resp.json()
+                if isinstance(payload, list):
+                    return pick_highest_rank(payload)
+        except Exception as exc:  # pragma: no cover - erro transitorio de rede
+            logger.warning("Nao foi possivel obter elo em league-v4 para %s: %s", puuid, exc)
+        return ""
 
     async def _resolve_real(self, nick: str, tag: str, region: str) -> RiotAccount:
         if not self.api_key:
@@ -96,24 +202,30 @@ class RiotClient:
         try:
             async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
                 response = await client.get(url, headers={"X-Riot-Token": self.api_key})
+                if response.status_code == 404:
+                    raise AppError(404, f"Conta Riot {nick}#{tag} não encontrada.")
+                if response.status_code == 429:
+                    raise AppError(
+                        429,
+                        "Limite de consultas à Riot API atingido. Tente novamente em instantes.",
+                    )
+                if response.status_code in (401, 403):
+                    raise AppError(502, "Falha de autenticação do servidor com a Riot API.")
+                if response.status_code >= 400:
+                    raise AppError(502, "Erro ao consultar a Riot API.")
+
+                data = response.json()
+                puuid = str(data.get("puuid", "")).strip()
+                if not puuid:
+                    raise AppError(502, "Resposta inesperada da Riot API.")
+
+                highest_rank = await self._fetch_highest_rank(client, puuid=puuid, region=region)
+        except AppError:
+            raise
         except httpx.TimeoutException as exc:
             raise AppError(504, "Tempo esgotado ao consultar a Riot API.") from exc
         except httpx.HTTPError as exc:
             raise AppError(502, "Não foi possível comunicar com a Riot API.") from exc
-
-        if response.status_code == 404:
-            raise AppError(404, f"Conta Riot {nick}#{tag} não encontrada.")
-        if response.status_code == 429:
-            raise AppError(429, "Limite de consultas à Riot API atingido. Tente novamente em instantes.")
-        if response.status_code in (401, 403):
-            raise AppError(502, "Falha de autenticação do servidor com a Riot API.")
-        if response.status_code >= 400:
-            raise AppError(502, "Erro ao consultar a Riot API.")
-
-        data = response.json()
-        puuid = str(data.get("puuid", "")).strip()
-        if not puuid:
-            raise AppError(502, "Resposta inesperada da Riot API.")
 
         return RiotAccount(
             puuid=puuid,
@@ -122,4 +234,161 @@ class RiotClient:
             region=region,
             level=1,
             icon_url="",
+            highest_rank=highest_rank,
         )
+
+    # --------------------------------------------------------- Match-v5 ------
+    @asynccontextmanager
+    async def session(self) -> AsyncIterator[httpx.AsyncClient]:
+        """Reaproveita conexoes TLS (Keep-Alive) durante sincronizacoes e buscas em lote."""
+        limits = httpx.Limits(max_connections=12, max_keepalive_connections=10)
+        async with httpx.AsyncClient(timeout=self.timeout_seconds, limits=limits) as client:
+            yield client
+
+    async def _get_json_with_retry(
+        self,
+        client: httpx.AsyncClient,
+        url: str,
+        *,
+        params: dict[str, Any] | None = None,
+    ) -> Any:
+        if not self.api_key:
+            raise AppError(
+                503,
+                "Serviço da Riot indisponível: chave da API não configurada no servidor.",
+            )
+
+        for attempt in range(3):
+            resp = await client.get(
+                url,
+                params=params,
+                headers={"X-Riot-Token": self.api_key},
+            )
+            if resp.status_code == 429 and attempt < 2:
+                retry_after = min(float(resp.headers.get("Retry-After", "2") or 2), 8.0)
+                await asyncio.sleep(max(0.5, retry_after))
+                continue
+            if resp.status_code == 404:
+                return None
+            if resp.status_code == 429:
+                raise AppError(
+                    429,
+                    "Limite de consultas à Riot API atingido. Aguarde alguns instantes e tente de novo.",
+                )
+            if resp.status_code in (401, 403):
+                raise AppError(
+                    502,
+                    "Chave da Riot API inválida ou expirada (chaves RGAPI de dev expiram em 24h).",
+                )
+            if resp.status_code >= 400:
+                raise AppError(502, f"Erro ao consultar a Riot API (HTTP {resp.status_code}).")
+            return resp.json()
+        return None
+
+    async def fetch_match_ids(
+        self,
+        puuid: str,
+        *,
+        region: str = "BR",
+        count: int = 100,
+        start: int = 0,
+        client: httpx.AsyncClient | None = None,
+    ) -> list[str]:
+        cluster = _REGION_TO_CLUSTER.get(region.upper(), "americas")
+        url = (
+            f"https://{cluster}.api.riotgames.com/lol/match/v5/matches/"
+            f"by-puuid/{quote(puuid, safe='')}/ids"
+        )
+        try:
+            if client is not None:
+                data = await self._get_json_with_retry(
+                    client,
+                    url,
+                    params={"start": start, "count": min(max(1, count), 100)},
+                )
+                return [str(x) for x in (data or []) if x]
+            async with self.session() as own_client:
+                data = await self._get_json_with_retry(
+                    own_client,
+                    url,
+                    params={"start": start, "count": min(max(1, count), 100)},
+                )
+                return [str(x) for x in (data or []) if x]
+        except AppError:
+            raise
+        except httpx.TimeoutException as exc:
+            raise AppError(504, "Tempo esgotado ao buscar histórico na Riot API.") from exc
+        except httpx.HTTPError as exc:
+            raise AppError(502, "Não foi possível comunicar com a Riot API.") from exc
+
+    async def fetch_match_bundle(
+        self,
+        match_id: str,
+        *,
+        region: str = "BR",
+        client: httpx.AsyncClient | None = None,
+    ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+        """Busca detalhe + timeline em paralelo reutilizando a mesma sessao HTTPS."""
+        cluster = _REGION_TO_CLUSTER.get(region.upper(), "americas")
+        encoded_id = quote(match_id, safe="")
+        detail_url = f"https://{cluster}.api.riotgames.com/lol/match/v5/matches/{encoded_id}"
+        timeline_url = f"{detail_url}/timeline"
+
+        async def _run(http_client: httpx.AsyncClient) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+            detail, timeline = await asyncio.gather(
+                self._get_json_with_retry(http_client, detail_url),
+                self._get_json_with_retry(http_client, timeline_url),
+            )
+            if not isinstance(detail, dict):
+                return None, None
+            return detail, (timeline if isinstance(timeline, dict) else None)
+
+        try:
+            if client is not None:
+                return await _run(client)
+            async with self.session() as own_client:
+                return await _run(own_client)
+        except AppError:
+            raise
+        except httpx.TimeoutException as exc:
+            raise AppError(504, "Tempo esgotado ao baixar detalhes da partida na Riot API.") from exc
+        except httpx.HTTPError as exc:
+            raise AppError(502, "Não foi possível comunicar com a Riot API.") from exc
+
+    async def fetch_rank_by_puuid(
+        self,
+        puuid: str,
+        *,
+        region: str = "BR",
+        client: httpx.AsyncClient | None = None,
+    ) -> str:
+        if self.mode != "real" or not self.api_key:
+            return ""
+        if client is not None:
+            return await self._fetch_highest_rank(client, puuid=puuid, region=region.upper())
+        async with self.session() as own_client:
+            return await self._fetch_highest_rank(own_client, puuid=puuid, region=region.upper())
+
+    async def fetch_ranks_batch(
+        self,
+        puuids: list[str],
+        *,
+        region: str = "BR",
+        max_concurrency: int = 5,
+    ) -> dict[str, str]:
+        """Busca elos de varios jogadores em paralelo com limite seguro de concorrencia."""
+        if self.mode != "real" or not self.api_key or not puuids:
+            return {}
+        sem = asyncio.Semaphore(max(1, max_concurrency))
+        unique = list(dict.fromkeys(p for p in puuids if p and not p.startswith("fake_")))
+        out: dict[str, str] = {}
+
+        async with self.session() as client:
+            async def _one(uid: str) -> None:
+                async with sem:
+                    rank = await self._fetch_highest_rank(client, puuid=uid, region=region.upper())
+                    if rank:
+                        out[uid] = rank
+
+            await asyncio.gather(*(_one(uid) for uid in unique))
+        return out

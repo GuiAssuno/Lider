@@ -19,6 +19,8 @@ find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Netwo
 # ----------------------------------------------------------------------------
 qt_add_executable(lider
     src/main.cpp
+    src/core/AppLogger.h
+    src/core/AppLogger.cpp
     src/core/IBackendService.h
     src/core/ILcuBridge.h
     src/services/TokenStore.h
@@ -36,6 +38,8 @@ qt_add_executable(lider
     src/viewmodels/AppController.cpp
     src/viewmodels/AnalysisController.h
     src/viewmodels/AnalysisController.cpp
+    src/viewmodels/MatchesController.h
+    src/viewmodels/MatchesController.cpp
     src/viewmodels/DraftController.h
     src/viewmodels/DraftController.cpp
     src/viewmodels/TrainingController.h
@@ -43,6 +47,9 @@ qt_add_executable(lider
 )
 target_include_directories(lider PRIVATE src)
 target_compile_definitions(lider PRIVATE LIDER_VERSION="${PROJECT_VERSION}")
+if (MSVC)
+    target_compile_options(lider PRIVATE /utf-8)
+endif()
 
 # ----------------------------------------------------------------------------
 #  Dados mock (JSON) embutidos no executável. Remova quando o backend real
@@ -85,10 +92,12 @@ qt_add_qml_module(lider
         qml/components/ConfidenceRing.qml
         qml/components/DataTable.qml
         qml/components/EmptyState.qml
+        qml/components/GoldAdvantageChart.qml
         qml/components/LcuStatusBadge.qml
         qml/components/LoadingBar.qml
         qml/components/NeonButton.qml
         qml/components/NeonCard.qml
+        qml/components/NeonComboBox.qml
         qml/components/NeonPopup.qml
         qml/components/NeonTabBar.qml
         qml/components/NeonTextField.qml
@@ -107,6 +116,7 @@ qt_add_qml_module(lider
         # --- diálogos ---
         qml/dialogs/ChampionPicker.qml
         qml/dialogs/ConfirmDialog.qml
+        qml/dialogs/LogViewerDialog.qml
         qml/dialogs/ProfileDialog.qml
         qml/dialogs/TeamEditorDialog.qml
         # --- páginas ---
@@ -114,6 +124,8 @@ qt_add_qml_module(lider
         qml/pages/TeamsPage.qml
         qml/pages/NoTeamPage.qml
         qml/pages/AnalysisPage.qml
+        qml/pages/MatchHistoryPage.qml
+        qml/pages/MatchDetailView.qml
         qml/pages/analysis/GeneralTab.qml
         qml/pages/analysis/StatsTab.qml
         qml/pages/analysis/RecordsTab.qml

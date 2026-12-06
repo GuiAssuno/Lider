@@ -29,7 +29,7 @@ ApplicationWindow {
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
-        TitleBar { Layout.fillWidth: true }
+        TitleBar { Layout.fillWidth: true; onOpenLogs: logDialog.open() }
         // Só um dos dois existe por vez: economiza memória/CPU.
         Loader {
             Layout.fillWidth: true
@@ -41,6 +41,7 @@ ApplicationWindow {
     Component { id: shellComp; Shell {} }
     Component { id: loginComp; LoginPage {} }
 
+    LogViewerDialog { id: logDialog }
     ResizeHandles { anchors.fill: parent }
     Toast {}
 }

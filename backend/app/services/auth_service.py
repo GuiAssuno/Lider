@@ -80,26 +80,68 @@ async def _issue_refresh_token(
     return raw_token
 
 
+_RIOT_ACCOUNT_TAKEN_MSG = "Esta conta Riot já está vinculada a outro usuário."
+
+
+def _unique_violation_message(exc: asyncpg.UniqueViolationError) -> str:
+    if getattr(exc, "constraint_name", "") == "uq_usuarios_atleta_puuid":
+        return _RIOT_ACCOUNT_TAKEN_MSG
+    return "E-mail já cadastrado."
+
+
+async def _upsert_athlete(conn: asyncpg.Connection, account) -> None:
+    await conn.execute(
+        """
+        INSERT INTO atletas (puuid, nick, tag, regiao, nivel, elo_maior, icone_url)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        ON CONFLICT (puuid) DO UPDATE SET
+            nick = EXCLUDED.nick,
+            tag = EXCLUDED.tag,
+            regiao = EXCLUDED.regiao,
+            nivel = EXCLUDED.nivel,
+            elo_maior = CASE WHEN EXCLUDED.elo_maior <> '' THEN EXCLUDED.elo_maior ELSE atletas.elo_maior END,
+            icone_url = EXCLUDED.icone_url,
+            atualizado_em = NOW()
+        """,
+        account.puuid,
+        account.nick,
+        account.tag,
+        account.region,
+        account.level,
+        account.highest_rank,
+        account.icon_url,
+    )
+
+
 async def register_user(
     db: Database,
     settings: Settings,
+    riot_client: RiotClient,
     *,
     email: str,
     password: str,
+    nick: str,
+    tag: str,
+    region: str,
 ) -> AuthResponse:
     normalized_email = email.strip().lower()
+
+    # Resolve Nick#Tag -> PUUID antes de abrir a transação (chamada de rede).
+    account = await riot_client.resolve_account(nick, tag, region)
     password_hash = hash_password(password)
 
     try:
         async with db.transaction() as conn:
+            await _upsert_athlete(conn, account)
             row = await conn.fetchrow(
                 """
-                INSERT INTO usuarios (email, senha_hash)
-                VALUES ($1, $2)
+                INSERT INTO usuarios (email, senha_hash, atleta_puuid)
+                VALUES ($1, $2, $3)
                 RETURNING id, email
                 """,
                 normalized_email,
                 password_hash,
+                account.puuid,
             )
             user_id = int(row["id"])
             refresh_token = await _issue_refresh_token(
@@ -108,7 +150,7 @@ async def register_user(
                 refresh_days=settings.refresh_token_days,
             )
     except asyncpg.UniqueViolationError as exc:
-        raise AppError(409, "E-mail já cadastrado.") from exc
+        raise AppError(409, _unique_violation_message(exc)) from exc
 
     access_token, expires_in = create_access_token(
         user_id=user_id,
@@ -117,13 +159,20 @@ async def register_user(
         algorithm=settings.jwt_algorithm,
         expires_minutes=settings.access_token_minutes,
     )
-    profile = ProfileOut(email=normalized_email)
+    profile = ProfileOut(
+        email=normalized_email,
+        nick=account.nick,
+        tag=account.tag,
+        region=account.region,
+        level=account.level,
+        iconUrl=account.icon_url,
+    )
     return AuthResponse(
         accessToken=access_token,
         refreshToken=refresh_token,
         expiresIn=expires_in,
         profile=profile,
-        needsLink=True,
+        needsLink=False,
     )
 
 
@@ -299,38 +348,23 @@ async def link_riot_account(
 ) -> LinkRiotAccountResponse:
     account = await riot_client.resolve_account(nick, tag, region)
 
-    async with db.transaction() as conn:
-        await conn.execute(
-            """
-            INSERT INTO atletas (puuid, nick, tag, regiao, nivel, icone_url)
-            VALUES ($1, $2, $3, $4, $5, $6)
-            ON CONFLICT (puuid) DO UPDATE SET
-                nick = EXCLUDED.nick,
-                tag = EXCLUDED.tag,
-                regiao = EXCLUDED.regiao,
-                nivel = EXCLUDED.nivel,
-                icone_url = EXCLUDED.icone_url,
-                atualizado_em = NOW()
-            """,
-            account.puuid,
-            account.nick,
-            account.tag,
-            account.region,
-            account.level,
-            account.icon_url,
-        )
-        updated = await conn.fetchrow(
-            """
-            UPDATE usuarios
-            SET atleta_puuid = $1, atualizado_em = NOW()
-            WHERE id = $2
-            RETURNING email
-            """,
-            account.puuid,
-            user_id,
-        )
-        if updated is None:
-            raise AppError(401, _SESSION_EXPIRED_MSG)
+    try:
+        async with db.transaction() as conn:
+            await _upsert_athlete(conn, account)
+            updated = await conn.fetchrow(
+                """
+                UPDATE usuarios
+                SET atleta_puuid = $1, atualizado_em = NOW()
+                WHERE id = $2
+                RETURNING email
+                """,
+                account.puuid,
+                user_id,
+            )
+            if updated is None:
+                raise AppError(401, _SESSION_EXPIRED_MSG)
+    except asyncpg.UniqueViolationError as exc:
+        raise AppError(409, _RIOT_ACCOUNT_TAKEN_MSG) from exc
 
     profile = ProfileOut(
         email=updated["email"],

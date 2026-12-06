@@ -32,17 +32,31 @@ Item {
             Text { text: root.registerMode ? "Criar conta" : "Entrar"; color: Theme.text; font.pixelSize: Theme.fontLg; font.bold: true }
             NeonTextField { id: email; Layout.fillWidth: true; label: "E-mail"; placeholder: "voce@exemplo.com" }
             NeonTextField { id: pass; Layout.fillWidth: true; label: "Senha"; password: true; placeholder: "••••••••"; onAccepted: submit.clicked() }
-            Text { visible: App.error !== ""; text: App.error; color: Theme.red; font.pixelSize: Theme.fontSm }
+
+            // Cadastro: conta Riot obrigatória — o servidor vincula o PUUID na criação da conta.
+            ColumnLayout {
+                visible: root.registerMode
+                Layout.fillWidth: true
+                spacing: 10
+                Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "Sua conta Riot (Riot ID)"; color: Theme.textDim; font.pixelSize: Theme.fontSm }
+                RowLayout {
+                    spacing: 10
+                    NeonTextField { id: regNick; Layout.fillWidth: true; Layout.preferredWidth: 200; label: "Nick"; placeholder: "Invocador" }
+                    NeonTextField { id: regTag; Layout.preferredWidth: 110; label: "Tag"; placeholder: "BR1"; onAccepted: submit.clicked() }
+                }
+                NeonTabBar { model: root.regions; currentIndex: root.regionIndex; onActivated: i => root.regionIndex = i }
+            }
+
+            Text { visible: App.error !== ""; text: App.error; color: Theme.red; font.pixelSize: Theme.fontSm; Layout.fillWidth: true; wrapMode: Text.WordWrap }
             NeonButton {
                 id: submit
                 Layout.fillWidth: true
                 text: App.loading ? "Aguarde…" : (root.registerMode ? "Cadastrar" : "Entrar")
                 enabled: !App.loading
                 onClicked: root.registerMode
-                           ? App.registerAccount(email.text, pass.text)
+                           ? App.registerAccount(email.text, pass.text, regNick.text, regTag.text, root.regions[root.regionIndex])
                            : App.login(email.text, pass.text)
             }
-            NeonButton { Layout.fillWidth: true; variant: "ghost"; text: "Entrar com Riot (RSO)"; glyph: Icons.glyph("counters"); enabled: !App.loading; onClicked: App.loginWithRiot() }
             Text {
                 Layout.alignment: Qt.AlignHCenter
                 text: root.registerMode ? "Já tem conta? Entrar" : "Não tem conta? Cadastre-se"
@@ -51,7 +65,11 @@ Item {
             }
             Text {
                 Layout.alignment: Qt.AlignHCenter
-                text: "Use um e-mail válido e senha com 8+ caracteres.\nSem LIDER_API_URL, o app roda em modo demonstração (mock)."
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: root.registerMode
+                      ? "Senha com 8+ caracteres. Cada conta Riot só pode estar vinculada a um usuário."
+                      : "Entre com o e-mail e a senha cadastrados."
                 color: Theme.textMuted; font.pixelSize: Theme.fontXs; horizontalAlignment: Text.AlignHCenter
             }
         }

@@ -6,6 +6,7 @@ import Lider.Core
 
 Rectangle {
     id: root
+    signal openLogs()
     readonly property var win: Window.window
     readonly property bool maximized: win && win.visibility === Window.Maximized
     implicitHeight: 40
@@ -46,6 +47,27 @@ Rectangle {
         Text { text: "LÍDER"; color: Theme.text; font.pixelSize: Theme.fontMd; font.bold: true; font.italic: true; font.letterSpacing: 2 }
         Item { Layout.fillWidth: true }
         LcuStatusBadge { visible: App.authenticated }
+        Rectangle {
+            implicitHeight: 26
+            implicitWidth: logRow.implicitWidth + 16
+            radius: 13
+            color: logMa.containsMouse ? Theme.alpha(Theme.accent, 0.25) : Theme.alpha(Theme.surface, 0.85)
+            border.width: 1
+            border.color: Logs.errorCount > 0 ? Theme.red : Theme.border
+            RowLayout {
+                id: logRow
+                anchors.centerIn: parent
+                spacing: 6
+                Text { text: Icons.glyph(Logs.errorCount > 0 ? "warn" : "info"); color: Logs.errorCount > 0 ? Theme.red : Theme.textDim; font.pixelSize: 12 }
+                Text {
+                    text: Logs.errorCount > 0 ? ("Logs (" + Logs.errorCount + ")") : "Logs"
+                    color: Logs.errorCount > 0 ? Theme.red : Theme.textDim
+                    font.pixelSize: Theme.fontXs
+                    font.bold: Logs.errorCount > 0
+                }
+            }
+            MouseArea { id: logMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.openLogs() }
+        }
         Item { Layout.preferredWidth: 8 }
         WinButton { glyph: Icons.glyph("minimize"); onClicked: if (root.win) root.win.showMinimized() }
         WinButton { glyph: root.maximized ? Icons.glyph("restore") : Icons.glyph("maximize"); onClicked: root.toggleMaximize() }

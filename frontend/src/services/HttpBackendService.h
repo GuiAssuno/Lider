@@ -6,6 +6,8 @@
 //    o refresh token de uso unico da API.
 //  • Descarta respostas atrasadas de sessoes encerradas (m_sessionEpoch).
 //  • Remove tokens do payload antes de emitir responseReady para a UI/QML.
+//  • Etapa 4: saveTeam encadeia "salvar time -> enviar logo (multipart)" quando o
+//    logo escolhido e um arquivo local. A UI nao precisa saber que sao 2 chamadas.
 // =============================================================================
 #pragma once
 
@@ -25,8 +27,9 @@ public:
     explicit HttpBackendService(const QString &baseUrl, QObject *parent = nullptr);
 
     void loginWithCredentials(const QString &email, const QString &password) override;
-    void registerWithCredentials(const QString &email, const QString &password) override;
-    void loginWithRiot() override;
+    void registerWithCredentials(const QString &email, const QString &password,
+                                 const QString &nick, const QString &tag,
+                                 const QString &region) override;
     void restoreSession() override;
     void logoutSession() override;
     void linkRiotAccount(const QString &nick, const QString &tag, const QString &region) override;
@@ -42,6 +45,9 @@ public:
     void analyzeDraft(const QString &teamId, const QVariantMap &draft) override;
     void fetchTraining(const QString &teamId) override;
     void syncMatchHistory(const QString &teamId) override;
+    void fetchMatches(const QString &teamId, int offset = 0, int limit = 20) override;
+    void fetchMatchDetail(const QString &teamId, const QString &matchId) override;
+    void fetchTeamSummary(const QString &teamId) override;
 
 private:
     struct PendingRequest {
@@ -52,9 +58,15 @@ private:
         bool hasBody = false;
         bool authenticated = true;
         bool alreadyRetried = false;
+        /// Se preenchido, a requisicao e um upload multipart deste arquivo local.
+        /// O arquivo e (re)aberto a cada envio, inclusive na repeticao apos renovar o token.
+        QString uploadFilePath = {};
+        /// Para SaveTeam: arquivo local de logo a enviar assim que o time for salvo.
+        QString pendingLogoPath = {};
     };
 
     void sendRequest(const PendingRequest &req);
+    void sendLogoUpload(const QString &teamId, const QString &localPath);
     void startRefresh();
     void handleRefreshFinished(QNetworkReply *reply, quint64 epoch);
     QString extractErrorMessage(QNetworkReply *reply, const QByteArray &rawBody, int statusCode) const;

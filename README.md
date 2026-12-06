@@ -36,6 +36,7 @@ No mesmo terminal, execute:
 ```bash
 cmake --build build
 ```
+*(Se você alterar algum arquivo `.h` de interface, como `IBackendService.h`, rode `cmake --build build --clean-first` para evitar objetos desatualizados no MSVC em português com Ninja.)*
 Espere aparecer Linking CXX executable lider.exe (leva de 1 a 3 minutos). Depois rode:
 ```bash
 %QT_DIR%\bin\windeployqt.exe --qmldir frontend\qml build\lider.exe

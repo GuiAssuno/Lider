@@ -34,15 +34,24 @@ Rectangle {
         RowLayout {
             visible: root.title !== ""
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             spacing: 8
             Text { visible: root.icon !== ""; text: root.icon; color: root.accent; font.pixelSize: Theme.fontLg }
-            Text { text: root.title; color: Theme.text; font.pixelSize: Theme.fontMd + 1; font.bold: true }
-            Item { Layout.fillWidth: true }
+            Text {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                elide: Text.ElideRight
+                text: root.title
+                color: Theme.text
+                font.pixelSize: Theme.fontMd + 1
+                font.bold: true
+            }
             RowLayout { id: extras; spacing: 6 }
         }
         ColumnLayout {
             id: body
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             Layout.fillHeight: root.fillBody
             spacing: Theme.gap
         }

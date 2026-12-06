@@ -42,6 +42,19 @@ class Settings(BaseSettings):
 
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
 
+    # Logos dos times (Etapa 4). Em dev: pasta local servida pela própria API em /media.
+    # Em produção: troque o armazenamento por S3/R2 + CDN e aponte LOGO_BASE_URL para o CDN.
+    logo_storage_dir: str = Field(default="storage", alias="LOGO_STORAGE_DIR")
+    logo_base_url: str = Field(default="http://127.0.0.1:8000/media", alias="LOGO_BASE_URL")
+    logo_max_bytes: int = Field(default=2 * 1024 * 1024, ge=1024, alias="LOGO_MAX_BYTES")
+    logo_size_px: int = Field(default=512, ge=64, le=2048, alias="LOGO_SIZE_PX")
+    logo_uploads_per_hour: int = Field(default=10, ge=1, alias="LOGO_UPLOADS_PER_HOUR")
+
+    @field_validator("logo_base_url")
+    @classmethod
+    def strip_trailing_slash(cls, value: str) -> str:
+        return value.rstrip("/")
+
     @field_validator("jwt_secret")
     @classmethod
     def validate_jwt_secret(cls, value: str) -> str:

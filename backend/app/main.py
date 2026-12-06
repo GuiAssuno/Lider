@@ -9,13 +9,16 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import Settings, get_settings
 from app.db import Database
 from app.errors import AppError
-from app.routers import auth, me, teams
+from app.routers import auth, matches, me, teams
+from app.services.rate_limit import SlidingWindowLimiter
 from app.services.riot_client import RiotClient
+from app.services.storage_service import LocalLogoStorage
 
 logger = logging.getLogger("lider.api")
 
@@ -44,6 +47,8 @@ def _format_validation_error(exc: RequestValidationError) -> str:
 
 def create_app(settings_override: Settings | None = None) -> FastAPI:
     settings = settings_override or get_settings()
+    logo_storage = LocalLogoStorage(settings.logo_storage_dir, settings.logo_base_url)
+    logo_limiter = SlidingWindowLimiter(settings.logo_uploads_per_hour, 3600)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -60,6 +65,8 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             api_key=settings.riot_api_key,
             timeout_seconds=settings.riot_timeout_seconds,
         )
+        app.state.logo_storage = logo_storage
+        app.state.logo_limiter = logo_limiter
         try:
             yield
         finally:
@@ -67,10 +74,26 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         title="LÍDER API",
-        version="0.2.0",
-        description="API REST do launcher analítico de League of Legends (Etapa 2: Autenticação e Times).",
+        version="0.4.0",
+        description="API REST do launcher analítico de League of Legends (Etapas 2–4: Autenticação, Times e Logos).",
         lifespan=lifespan,
     )
+
+    # Rejeita uploads grandes demais ANTES de o corpo ser lido/parseado,
+    # quando o cliente informa o tamanho (Content-Length).
+    upload_limit_with_overhead = settings.logo_max_bytes + 64 * 1024
+
+    @app.middleware("http")
+    async def reject_oversized_logo(request: Request, call_next):
+        if request.method == "POST" and request.url.path.endswith("/logo"):
+            raw_length = request.headers.get("content-length")
+            if raw_length and raw_length.isdigit() and int(raw_length) > upload_limit_with_overhead:
+                limit_mb = settings.logo_max_bytes // (1024 * 1024)
+                return JSONResponse(
+                    status_code=413,
+                    content={"message": f"A imagem excede o limite de {limit_mb} MB."},
+                )
+        return await call_next(request)
 
     @app.exception_handler(AppError)
     async def handle_app_error(_request: Request, exc: AppError) -> JSONResponse:
@@ -112,8 +135,23 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     app.include_router(auth.router)
     app.include_router(me.router)
     app.include_router(teams.router)
+    app.include_router(matches.router)
+
+    # Arquivos de logo em desenvolvimento. Em produção, sirva pelo CDN/armazenamento de objetos.
+    app.mount("/media", ImmutableStaticFiles(directory=str(logo_storage.root)), name="media")
 
     return app
+
+
+class ImmutableStaticFiles(StaticFiles):
+    """Nomes de arquivo são aleatórios e nunca mudam de conteúdo: cache longo e imutável."""
+
+    async def get_response(self, path: str, scope):  # type: ignore[override]
+        response = await super().get_response(path, scope)
+        if response.status_code == 200:
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
 
 
 app = create_app()

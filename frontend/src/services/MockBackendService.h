@@ -18,8 +18,9 @@ public:
     explicit MockBackendService(QObject *parent = nullptr);
 
     void loginWithCredentials(const QString &email, const QString &password) override;
-    void registerWithCredentials(const QString &email, const QString &password) override;
-    void loginWithRiot() override;
+    void registerWithCredentials(const QString &email, const QString &password,
+                                 const QString &nick, const QString &tag,
+                                 const QString &region) override;
     void restoreSession() override;
     void logoutSession() override;
     void linkRiotAccount(const QString &nick, const QString &tag, const QString &region) override;
@@ -33,6 +34,9 @@ public:
     void analyzeDraft(const QString &teamId, const QVariantMap &draft) override;
     void fetchTraining(const QString &teamId) override;
     void syncMatchHistory(const QString &teamId) override;
+    void fetchMatches(const QString &teamId, int offset = 0, int limit = 20) override;
+    void fetchMatchDetail(const QString &teamId, const QString &matchId) override;
+    void fetchTeamSummary(const QString &teamId) override;
 
 private:
     /// Emite a resposta após `delayMs` (simula rede). Usa o contexto `this`.

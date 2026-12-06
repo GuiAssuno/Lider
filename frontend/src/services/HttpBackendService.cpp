@@ -1,6 +1,11 @@
 #include "HttpBackendService.h"
 #include "TokenStore.h"
 
+#include <QDebug>
+#include <QFile>
+#include <QFileInfo>
+#include <QHttpMultiPart>
+#include <QHttpPart>
 #include <QJsonDocument>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -8,6 +13,7 @@
 
 namespace {
 constexpr int kDefaultTimeoutMs = 10000;
+constexpr int kUploadTimeoutMs = 60000;   // envio de arquivo é mais lento
 
 QString normalizeBaseUrl(QString url)
 {
@@ -15,6 +21,33 @@ QString normalizeBaseUrl(QString url)
     while (url.endsWith('/'))
         url.chop(1);
     return url;
+}
+
+QString encodedPathSegment(const QString &value)
+{
+    return QString::fromUtf8(QUrl::toPercentEncoding(value.trimmed()));
+}
+
+/// Converte o logoPath vindo da UI em caminho local, se for um arquivo novo a enviar.
+/// URLs http(s) (logo já no servidor) ou vazio => não há nada para subir.
+QString localLogoPath(const QString &logoPath)
+{
+    if (logoPath.isEmpty())
+        return {};
+    const QUrl url(logoPath);
+    if (url.isLocalFile())
+        return url.toLocalFile();
+    if (url.scheme().isEmpty() && QFileInfo::exists(logoPath))
+        return logoPath;   // caminho local sem esquema
+    return {};
+}
+
+QByteArray mimeForSuffix(const QString &suffix)
+{
+    const QString s = suffix.toLower();
+    if (s == "png") return "image/png";
+    if (s == "webp") return "image/webp";
+    return "image/jpeg";   // o servidor ignora este valor e detecta pelo conteúdo
 }
 }
 
@@ -27,35 +60,18 @@ HttpBackendService::HttpBackendService(const QString &baseUrl, QObject *parent)
 // ------------------------------------------------------------ Autenticacao ---
 void HttpBackendService::loginWithCredentials(const QString &email, const QString &password)
 {
-    sendRequest({
-        Endpoint::Login,
-        "POST",
-        QStringLiteral("/auth/login"),
-        QJsonObject{{"email", email}, {"password", password}},
-        true,
-        false,
-        false,
-    });
+    sendRequest({Endpoint::Login, "POST", QStringLiteral("/auth/login"),
+                 QJsonObject{{"email", email}, {"password", password}}, true, false, false});
 }
 
-void HttpBackendService::registerWithCredentials(const QString &email, const QString &password)
+void HttpBackendService::registerWithCredentials(const QString &email, const QString &password,
+                                                 const QString &nick, const QString &tag,
+                                                 const QString &region)
 {
-    sendRequest({
-        Endpoint::Register,
-        "POST",
-        QStringLiteral("/auth/register"),
-        QJsonObject{{"email", email}, {"password", password}},
-        true,
-        false,
-        false,
-    });
-}
-
-void HttpBackendService::loginWithRiot()
-{
-    emit requestFailed(
-        Endpoint::Login,
-        tr("Login com Riot (RSO) ainda não está disponível. Entre com e-mail e senha."));
+    sendRequest({Endpoint::Register, "POST", QStringLiteral("/auth/register"),
+                 QJsonObject{{"email", email}, {"password", password},
+                             {"nick", nick}, {"tag", tag}, {"region", region}},
+                 true, false, false});
 }
 
 void HttpBackendService::restoreSession()
@@ -67,15 +83,7 @@ void HttpBackendService::restoreSession()
     }
 
     m_restoringSession = true;
-    m_pendingAfterRefresh.append({
-        Endpoint::Me,
-        "GET",
-        QStringLiteral("/me"),
-        {},
-        false,
-        true,
-        true,
-    });
+    m_pendingAfterRefresh.append({Endpoint::Me, "GET", QStringLiteral("/me"), {}, false, true, true});
     startRefresh();
 }
 
@@ -107,29 +115,14 @@ void HttpBackendService::logoutSession()
 void HttpBackendService::linkRiotAccount(const QString &nick, const QString &tag,
                                          const QString &region)
 {
-    sendRequest({
-        Endpoint::LinkAccount,
-        "PUT",
-        QStringLiteral("/me/riot-account"),
-        QJsonObject{{"nick", nick}, {"tag", tag}, {"region", region}},
-        true,
-        true,
-        false,
-    });
+    sendRequest({Endpoint::LinkAccount, "PUT", QStringLiteral("/me/riot-account"),
+                 QJsonObject{{"nick", nick}, {"tag", tag}, {"region", region}}, true, true, false});
 }
 
 // ------------------------------------------------------------------ Times ----
 void HttpBackendService::fetchTeams()
 {
-    sendRequest({
-        Endpoint::Teams,
-        "GET",
-        QStringLiteral("/teams"),
-        {},
-        false,
-        true,
-        false,
-    });
+    sendRequest({Endpoint::Teams, "GET", QStringLiteral("/teams"), {}, false, true, false});
 }
 
 void HttpBackendService::saveTeam(const QVariantMap &team)
@@ -139,44 +132,36 @@ void HttpBackendService::saveTeam(const QVariantMap &team)
 
     QJsonObject body = QJsonObject::fromVariantMap(team);
     body.remove(QStringLiteral("id"));
+    // Não envia o caminho local do arquivo ao servidor (ele ignoraria e vaza o caminho do disco).
+    body.remove(QStringLiteral("logoPath"));
 
-    const QString encodedId = QString::fromUtf8(QUrl::toPercentEncoding(teamId));
-    sendRequest({
-        Endpoint::SaveTeam,
-        isNew ? QByteArray("POST") : QByteArray("PUT"),
-        isNew ? QStringLiteral("/teams") : (QStringLiteral("/teams/") + encodedId),
-        body,
-        true,
-        true,
-        false,
-    });
+    PendingRequest req{Endpoint::SaveTeam,
+                       isNew ? QByteArray("POST") : QByteArray("PUT"),
+                       isNew ? QStringLiteral("/teams") : (QStringLiteral("/teams/") + encodedPathSegment(teamId)),
+                       body, true, true, false};
+    req.pendingLogoPath = localLogoPath(team.value(QStringLiteral("logoPath")).toString());
+    sendRequest(req);
+}
+
+void HttpBackendService::sendLogoUpload(const QString &teamId, const QString &localPath)
+{
+    PendingRequest req{Endpoint::UploadLogo, "POST",
+                       QStringLiteral("/teams/") + encodedPathSegment(teamId) + QStringLiteral("/logo"),
+                       {}, false, true, false};
+    req.uploadFilePath = localPath;
+    sendRequest(req);
 }
 
 void HttpBackendService::deleteTeam(const QString &teamId)
 {
-    const QString encodedId = QString::fromUtf8(QUrl::toPercentEncoding(teamId.trimmed()));
-    sendRequest({
-        Endpoint::DeleteTeam,
-        "DELETE",
-        QStringLiteral("/teams/") + encodedId,
-        {},
-        false,
-        true,
-        false,
-    });
+    sendRequest({Endpoint::DeleteTeam, "DELETE", QStringLiteral("/teams/") + encodedPathSegment(teamId),
+                 {}, false, true, false});
 }
 
 void HttpBackendService::setActiveTeam(const QString &teamId)
 {
-    sendRequest({
-        Endpoint::ActiveTeam,
-        "PUT",
-        QStringLiteral("/me/active-team"),
-        QJsonObject{{"teamId", teamId}},
-        true,
-        true,
-        false,
-    });
+    sendRequest({Endpoint::ActiveTeam, "PUT", QStringLiteral("/me/active-team"),
+                 QJsonObject{{"teamId", teamId}}, true, true, false});
 }
 
 // ----------------------------------------- Endpoints ainda nao migrados ------
@@ -213,8 +198,31 @@ void HttpBackendService::fetchTraining(const QString &teamId)
 
 void HttpBackendService::syncMatchHistory(const QString &teamId)
 {
-    Q_UNUSED(teamId)
-    emit requestFailed(Endpoint::SyncHistory, tr("Sincronização ainda não disponível neste servidor."));
+    sendRequest({Endpoint::SyncHistory, "POST",
+                 QStringLiteral("/teams/") + encodedPathSegment(teamId) + QStringLiteral("/sync"),
+                 {}, false, true, false});
+}
+
+void HttpBackendService::fetchMatches(const QString &teamId, int offset, int limit)
+{
+    const QString path = QStringLiteral("/teams/%1/matches?limit=%2&offset=%3")
+                             .arg(encodedPathSegment(teamId))
+                             .arg(qBound(1, limit, 20))
+                             .arg(qMax(0, offset));
+    sendRequest({Endpoint::MatchList, "GET", path, {}, false, true, false});
+}
+
+void HttpBackendService::fetchMatchDetail(const QString &teamId, const QString &matchId)
+{
+    const QString path = QStringLiteral("/teams/%1/matches/%2")
+                             .arg(encodedPathSegment(teamId), encodedPathSegment(matchId));
+    sendRequest({Endpoint::MatchDetail, "GET", path, {}, false, true, false});
+}
+
+void HttpBackendService::fetchTeamSummary(const QString &teamId)
+{
+    const QString path = QStringLiteral("/teams/%1/summary").arg(encodedPathSegment(teamId));
+    sendRequest({Endpoint::TeamSummary, "GET", path, {}, false, true, false});
 }
 
 // ----------------------------------------------------- Nucleo HTTP & Refresh -
@@ -227,20 +235,45 @@ void HttpBackendService::sendRequest(const PendingRequest &req)
         return;
     }
 
+    const bool isUpload = !req.uploadFilePath.isEmpty();
+    const bool slowEndpoint = isUpload || req.endpoint == Endpoint::SyncHistory;
+
     QNetworkRequest netReq(QUrl(m_baseUrl + req.path));
-    netReq.setTransferTimeout(kDefaultTimeoutMs);
+    netReq.setTransferTimeout(slowEndpoint ? kUploadTimeoutMs : kDefaultTimeoutMs);
     netReq.setRawHeader("Accept", "application/json");
     if (req.authenticated && !m_accessToken.isEmpty())
         netReq.setRawHeader("Authorization", "Bearer " + m_accessToken.toUtf8());
 
-    QByteArray payload;
-    if (req.hasBody) {
-        netReq.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-        payload = QJsonDocument(req.body).toJson(QJsonDocument::Compact);
+    QNetworkReply *reply = nullptr;
+    if (isUpload) {
+        // Reabre o arquivo a cada tentativa: o fluxo anterior já foi consumido.
+        auto *multipart = new QHttpMultiPart(QHttpMultiPart::FormDataType);
+        auto *file = new QFile(req.uploadFilePath, multipart);   // vive enquanto o multipart viver
+        if (!file->open(QIODevice::ReadOnly)) {
+            delete multipart;
+            emit requestFailed(req.endpoint, tr("Não foi possível ler o arquivo do logo."));
+            return;
+        }
+        const QString suffix = QFileInfo(req.uploadFilePath).suffix();
+        QHttpPart part;
+        part.setHeader(QNetworkRequest::ContentTypeHeader, mimeForSuffix(suffix));
+        part.setHeader(QNetworkRequest::ContentDispositionHeader,
+                       QStringLiteral("form-data; name=\"file\"; filename=\"logo.%1\"").arg(suffix.toLower()));
+        part.setBodyDevice(file);
+        multipart->append(part);
+
+        reply = m_net.post(netReq, multipart);
+        multipart->setParent(reply);   // arquivo e multipart são liberados junto com a resposta
+    } else {
+        QByteArray payload;
+        if (req.hasBody) {
+            netReq.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+            payload = QJsonDocument(req.body).toJson(QJsonDocument::Compact);
+        }
+        reply = m_net.sendCustomRequest(netReq, req.verb, payload);
     }
 
     const quint64 epoch = m_sessionEpoch;
-    QNetworkReply *reply = m_net.sendCustomRequest(netReq, req.verb, payload);
     connect(reply, &QNetworkReply::finished, this, [this, reply, req, epoch] {
         reply->deleteLater();
         if (epoch != m_sessionEpoch)
@@ -273,7 +306,12 @@ void HttpBackendService::sendRequest(const PendingRequest &req)
                     return;
                 }
             }
-            emit requestFailed(req.endpoint, extractErrorMessage(reply, rawBody, statusCode));
+            const QString errMsg = extractErrorMessage(reply, rawBody, statusCode);
+            qWarning().noquote() << QStringLiteral("[HTTP] %1 %2 -> status %3: %4")
+                                        .arg(QString::fromLatin1(req.verb), req.path)
+                                        .arg(statusCode)
+                                        .arg(errMsg);
+            emit requestFailed(req.endpoint, errMsg);
             return;
         }
 
@@ -303,6 +341,14 @@ void HttpBackendService::sendRequest(const PendingRequest &req)
             m_restoringSession = false;
 
         emit responseReady(req.endpoint, obj.toVariantMap());
+
+        // Etapa 4: time salvo -> agora sim existe `id` para enviar o logo pendente.
+        if (req.endpoint == Endpoint::SaveTeam && !req.pendingLogoPath.isEmpty()) {
+            const QString savedId = obj.value(QStringLiteral("team")).toObject()
+                                        .value(QStringLiteral("id")).toString();
+            if (!savedId.isEmpty())
+                sendLogoUpload(savedId, req.pendingLogoPath);
+        }
     });
 }
 
@@ -374,11 +420,10 @@ void HttpBackendService::handleRefreshFinished(QNetworkReply *reply, quint64 epo
         ++m_sessionEpoch;
         m_accessToken.clear();
         TokenStore::clearRefreshToken();
-        if (wasRestoring) {
+        if (wasRestoring)
             emit requestFailed(Endpoint::Me, QString());
-        } else {
+        else
             emit sessionExpired(extractErrorMessage(reply, rawBody, statusCode));
-        }
         return;
     }
 
@@ -409,6 +454,8 @@ QString HttpBackendService::extractErrorMessage(QNetworkReply *reply, const QByt
         return tr("Sem conexão com o servidor.");
     if (statusCode == 401)
         return tr("Sessão expirada. Faça login novamente.");
+    if (statusCode == 413)
+        return tr("A imagem excede o limite de 2 MB.");
     if (statusCode >= 500)
         return tr("Erro interno no servidor. Tente novamente.");
 

@@ -12,6 +12,7 @@ from app.db import Database
 from app.errors import AppError
 from app.security import decode_access_token
 from app.services.riot_client import RiotClient
+from app.services.storage_service import LocalLogoStorage
 
 _BEARER_SCHEME = HTTPBearer(auto_error=False)
 
@@ -32,6 +33,10 @@ def get_db(request: Request) -> Database:
 
 def get_riot_client(request: Request) -> RiotClient:
     return request.app.state.riot_client
+
+
+def get_logo_storage(request: Request) -> LocalLogoStorage:
+    return request.app.state.logo_storage
 
 
 def get_current_user(

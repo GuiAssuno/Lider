@@ -7,31 +7,11 @@
       "tag": "RVN",
       "logoPath": "",
       "members": [
-        {
-          "id": "p1",
-          "nick": "PlayerOne",
-          "tag": "BR1"
-        },
-        {
-          "id": "p2",
-          "nick": "PlayerTwo",
-          "tag": "BR1"
-        },
-        {
-          "id": "p3",
-          "nick": "PlayerThree",
-          "tag": "BR1"
-        },
-        {
-          "id": "p4",
-          "nick": "PlayerFour",
-          "tag": "BR1"
-        },
-        {
-          "id": "p5",
-          "nick": "PlayerFive",
-          "tag": "BR1"
-        }
+        { "id": "p1", "nick": "PlayerOne",   "tag": "BR1", "role": "Top",    "rank": "Diamante I"   },
+        { "id": "p2", "nick": "PlayerTwo",   "tag": "BR1", "role": "Jungle", "rank": "Mestre"       },
+        { "id": "p3", "nick": "PlayerThree", "tag": "BR1", "role": "Mid",    "rank": "Diamante II"  },
+        { "id": "p4", "nick": "PlayerFour",  "tag": "BR1", "role": "ADC",    "rank": "Mestre"       },
+        { "id": "p5", "nick": "PlayerFive",  "tag": "BR1", "role": "Sup",    "rank": "Diamante III" }
       ]
     },
     {
@@ -40,21 +20,9 @@
       "tag": "NTE",
       "logoPath": "",
       "members": [
-        {
-          "id": "q1",
-          "nick": "Lunar",
-          "tag": "BR1"
-        },
-        {
-          "id": "q2",
-          "nick": "Sombra",
-          "tag": "BR1"
-        },
-        {
-          "id": "q3",
-          "nick": "Eclipse",
-          "tag": "BR1"
-        }
+        { "id": "q1", "nick": "Lunar",   "tag": "BR1", "role": "Top",    "rank": "Esmeralda II" },
+        { "id": "q2", "nick": "Sombra",  "tag": "BR1", "role": "Jungle", "rank": "Platina I"    },
+        { "id": "q3", "nick": "Eclipse", "tag": "BR1", "role": "Mid",    "rank": "Diamante IV"  }
       ]
     }
   ]

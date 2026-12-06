@@ -7,9 +7,10 @@ import pytest
 
 
 async def _register_and_headers(client: httpx.AsyncClient, email: str) -> dict[str, str]:
+    nick = email.split("@", 1)[0]
     resp = await client.post(
         "/auth/register",
-        json={"email": email, "password": "Password123"},
+        json={"email": email, "password": "Password123", "nick": nick, "tag": "BR1", "region": "BR"},
     )
     assert resp.status_code == 201
     return {"Authorization": f"Bearer {resp.json()['accessToken']}"}
@@ -28,10 +29,10 @@ async def test_team_crud_dedup_logo_ignored_and_active_team(client: httpx.AsyncC
             "tag": "rvn",
             "logoPath": "file:///C:/fakepath/logo.png",
             "members": [
-                {"nick": "PlayerOne", "tag": "BR1"},
-                {"nick": "playerone", "tag": "br1"},
-                {"nick": "PlayerTwo", "tag": "BR1"},
-                {"nick": "PlayerThree", "tag": "BR1"},
+                {"nick": "PlayerOne", "tag": "BR1", "role": "Top"},
+                {"nick": "playerone", "tag": "br1", "role": "Mid"},
+                {"nick": "PlayerTwo", "tag": "BR1", "role": "Jungle"},
+                {"nick": "PlayerThree", "tag": "BR1", "role": "Mid"},
             ],
         },
     )
@@ -41,6 +42,7 @@ async def test_team_crud_dedup_logo_ignored_and_active_team(client: httpx.AsyncC
     assert t1["tag"] == "RVN"
     assert t1["logoPath"] == ""
     assert [m["nick"] for m in t1["members"]] == ["PlayerOne", "PlayerTwo", "PlayerThree"]
+    assert [m["role"] for m in t1["members"]] == ["Top", "Jungle", "Mid"]
 
     # Primeiro time vira ativo automaticamente
     listed = await client.get("/teams", headers=headers)

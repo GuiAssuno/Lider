@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Response, status
 
 from app.config import Settings
 from app.db import Database
-from app.deps import get_db, get_settings
+from app.deps import get_db, get_riot_client, get_settings
 from app.schemas import (
     AuthResponse,
     LoginRequest,
@@ -16,6 +16,7 @@ from app.schemas import (
     TokenPairResponse,
 )
 from app.services import auth_service
+from app.services.riot_client import RiotClient
 
 router = APIRouter(prefix="/auth", tags=["Autenticação"])
 
@@ -25,12 +26,17 @@ async def register(
     body: RegisterRequest,
     db: Database = Depends(get_db),
     settings: Settings = Depends(get_settings),
+    riot_client: RiotClient = Depends(get_riot_client),
 ) -> AuthResponse:
     return await auth_service.register_user(
         db,
         settings,
+        riot_client,
         email=str(body.email),
         password=body.password,
+        nick=body.nick,
+        tag=body.tag,
+        region=body.region,
     )
 
 

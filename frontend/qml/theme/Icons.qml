@@ -12,7 +12,7 @@ QtObject {
         edit: "✎", close: "✕", minimize: "–", maximize: "▢", restore: "❐",
         check: "✔", warn: "⚠", info: "ℹ", refresh: "⟳", add: "+", logout: "⎋",
         back: "←", collapse: "«", expand: "»", trophy: "♕", up: "▲", down: "▼",
-        baron: "♛", kills: "✦", kda: "✚", fast: "⚡", tower: "♜", spree: "☠", user: "●"
+        baron: "♛", kills: "✦", kda: "✚", fast: "⚡", tower: "♜", spree: "☠", user: "●", history: "◷"
     })
     function glyph(name) { return map[name] !== undefined ? map[name] : "?" }
 }

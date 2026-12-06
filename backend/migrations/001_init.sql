@@ -14,6 +14,7 @@ CREATE TABLE atletas (
     regiao         VARCHAR(10)  NOT NULL DEFAULT 'BR'
                    CHECK (regiao IN ('BR', 'NA', 'EUW', 'EUNE', 'LAN', 'KR')),
     nivel          INTEGER      NOT NULL DEFAULT 1 CHECK (nivel >= 1),
+    elo_maior      VARCHAR(40)  NOT NULL DEFAULT '',
     icone_url      VARCHAR(500) NOT NULL DEFAULT '',
     criado_em      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     atualizado_em  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
@@ -67,6 +68,8 @@ CREATE TABLE time_membros (
     time_id        BIGINT      NOT NULL REFERENCES times(id) ON DELETE CASCADE,
     atleta_puuid   VARCHAR(78) NOT NULL REFERENCES atletas(puuid) ON DELETE CASCADE,
     ordem          SMALLINT    NOT NULL CHECK (ordem >= 0),
+    rota           VARCHAR(10) NOT NULL DEFAULT ''
+                   CHECK (rota IN ('', 'Top', 'Jungle', 'Mid', 'ADC', 'Sup')),
     adicionado_em  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (time_id, atleta_puuid),
     UNIQUE (time_id, ordem)
@@ -88,22 +91,29 @@ CREATE TABLE campeoes (
 );
 
 CREATE TABLE campeao_tags (
-    campeao_id  INTEGER     NOT NULL REFERENCES campeoes(id) ON DELETE CASCADE,
-    tag         VARCHAR(32) NOT NULL,
-    peso        SMALLINT    NOT NULL CHECK (peso BETWEEN 1 AND 5),
-    PRIMARY KEY (campeao_id, tag)
+    campeao_id  INTEGER     PRIMARY KEY REFERENCES campeoes(id) ON DELETE CASCADE,
+    engage      SMALLINT    NOT NULL CHECK (engage BETWEEN 0 AND 5),
+    dive        SMALLINT    NOT NULL CHECK (dive BETWEEN 0 AND 5),
+    poke        SMALLINT    NOT NULL CHECK (poke BETWEEN 0 AND 5),
+    peel        SMALLINT    NOT NULL CHECK (peel BETWEEN 0 AND 5),
+    split       SMALLINT    NOT NULL CHECK (split BETWEEN 0 AND 5),
+    pick        SMALLINT    NOT NULL CHECK (pick BETWEEN 0 AND 5),
+    dmg         VARCHAR(2)  NOT NULL CHECK (dmg IN ('AD', 'AP', 'TK', 'MX')),
+    early       SMALLINT    NOT NULL CHECK (early BETWEEN 1 AND 5),
+    mid         SMALLINT    NOT NULL CHECK (mid BETWEEN 1 AND 5),
+    late        SMALLINT    NOT NULL CHECK (late BETWEEN 1 AND 5)
 );
 
-CREATE INDEX idx_campeao_tags_tag ON campeao_tags (tag);
-
 CREATE TABLE partidas (
-    id           VARCHAR(64) PRIMARY KEY,
-    regiao       VARCHAR(10) NOT NULL,
-    fila_id      INTEGER     NOT NULL,
-    patch        VARCHAR(20) NOT NULL,
-    duracao_seg  INTEGER     NOT NULL CHECK (duracao_seg >= 0),
-    inicio_em    TIMESTAMPTZ NOT NULL,
-    criado_em    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    id            VARCHAR(64) PRIMARY KEY,
+    regiao        VARCHAR(10) NOT NULL,
+    fila_id       INTEGER     NOT NULL,
+    modo_jogo     VARCHAR(60) NOT NULL DEFAULT '',
+    patch         VARCHAR(20) NOT NULL,
+    duracao_seg   INTEGER     NOT NULL CHECK (duracao_seg >= 0),
+    inicio_em     TIMESTAMPTZ NOT NULL,
+    detalhes_json JSONB,
+    criado_em     TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX idx_partidas_inicio ON partidas (inicio_em DESC);
@@ -138,6 +148,10 @@ CREATE TABLE partida_time_resumo (
     vitoria                 BOOLEAN     NOT NULL,
     lineup_hash             CHAR(64)    NOT NULL,
     membros_qtd             SMALLINT    NOT NULL CHECK (membros_qtd >= 2),
+    abates_time             SMALLINT    NOT NULL DEFAULT 0,
+    mortes_time             SMALLINT    NOT NULL DEFAULT 0,
+    assistencias_time       SMALLINT    NOT NULL DEFAULT 0,
+    ouro_time               INTEGER     NOT NULL DEFAULT 0,
     maior_vantagem_ouro     INTEGER,
     maior_desvantagem_ouro  INTEGER,
     primeira_torre_seg      INTEGER,
@@ -149,3 +163,19 @@ CREATE TABLE partida_time_resumo (
 
 CREATE INDEX idx_partida_time_resumo_time   ON partida_time_resumo (time_id);
 CREATE INDEX idx_partida_time_resumo_lineup ON partida_time_resumo (time_id, lineup_hash);
+
+CREATE TABLE partida_time_membros (
+    partida_id    VARCHAR(64)  NOT NULL REFERENCES partidas(id) ON DELETE CASCADE,
+    time_id       BIGINT       NOT NULL REFERENCES times(id) ON DELETE CASCADE,
+    atleta_puuid  VARCHAR(78)  NOT NULL REFERENCES atletas(puuid) ON DELETE CASCADE,
+    campeao_chave VARCHAR(64)  NOT NULL DEFAULT '',
+    campeao_nome  VARCHAR(80)  NOT NULL DEFAULT '',
+    campeao_icone VARCHAR(500) NOT NULL DEFAULT '',
+    rota          VARCHAR(16)  NOT NULL DEFAULT '',
+    abates        SMALLINT     NOT NULL DEFAULT 0,
+    mortes        SMALLINT     NOT NULL DEFAULT 0,
+    assistencias  SMALLINT     NOT NULL DEFAULT 0,
+    PRIMARY KEY (partida_id, time_id, atleta_puuid)
+);
+
+CREATE INDEX idx_partida_time_membros_lookup ON partida_time_membros (time_id, partida_id);

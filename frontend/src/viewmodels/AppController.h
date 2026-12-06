@@ -49,9 +49,10 @@ public:
     QString lcuState() const;
 
     // ---- Sessão ----
+    // Login só por e-mail e senha; o cadastro pede a conta Riot (Nick#Tag) e vincula o PUUID.
     Q_INVOKABLE void login(const QString &email, const QString &password);
-    Q_INVOKABLE void registerAccount(const QString &email, const QString &password);
-    Q_INVOKABLE void loginWithRiot();
+    Q_INVOKABLE void registerAccount(const QString &email, const QString &password,
+                                     const QString &nick, const QString &tag, const QString &region);
     Q_INVOKABLE void restoreSession();
     Q_INVOKABLE void linkAccount(const QString &nick, const QString &tag, const QString &region);
     Q_INVOKABLE void logout();

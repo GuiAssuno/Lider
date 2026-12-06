@@ -60,7 +60,9 @@ void MockBackendService::loginWithCredentials(const QString &email, const QStrin
     reply(Endpoint::Login, {{"profile", m_profile}, {"needsLink", firstAccess}}, 450);
 }
 
-void MockBackendService::registerWithCredentials(const QString &email, const QString &password)
+void MockBackendService::registerWithCredentials(const QString &email, const QString &password,
+                                                 const QString &nick, const QString &tag,
+                                                 const QString &region)
 {
     if (!email.contains('@')) {
         fail(Endpoint::Register, tr("Informe um e-mail válido."));
@@ -70,14 +72,14 @@ void MockBackendService::registerWithCredentials(const QString &email, const QSt
         fail(Endpoint::Register, tr("A senha deve ter pelo menos 8 caracteres."));
         return;
     }
-    m_profile = QVariantMap{{"email", email}};
-    reply(Endpoint::Register, {{"profile", m_profile}, {"needsLink", true}}, 450);
-}
-
-void MockBackendService::loginWithRiot()
-{
-    m_profile = buildProfile("Nicktag", "BR1", "BR");
-    reply(Endpoint::Login, {{"profile", m_profile}, {"needsLink", false}}, 600);
+    if (nick.trimmed().isEmpty() || tag.trimmed().isEmpty()) {
+        fail(Endpoint::Register, tr("Informe Nick e Tag da sua conta Riot."));
+        return;
+    }
+    // Mock: cadastro já devolve o perfil vinculado (como o servidor real).
+    m_profile = buildProfile(nick.trimmed(), tag.trimmed().remove('#'), region);
+    m_profile["email"] = email;
+    reply(Endpoint::Register, {{"profile", m_profile}, {"needsLink", false}}, 450);
 }
 
 void MockBackendService::restoreSession()
@@ -162,6 +164,12 @@ void MockBackendService::fetchPlayerStats(const QString &teamId, const QString &
     Q_UNUSED(teamId)
     const QVariantMap all = loadJson(":/mock/players.json");
     QVariantMap p = all.value(playerId).toMap();
+    // Quando o jogador vem do backend real (PUUID), usa um perfil mock determinístico
+    // para a tela individual continuar funcionando até a Etapa 6.
+    if (p.isEmpty() && !all.isEmpty()) {
+        const QStringList keys = all.keys();
+        p = all.value(keys.at(qHash(playerId) % keys.size())).toMap();
+    }
     p["id"] = playerId;
     reply(Endpoint::PlayerStats, p, 250);
 }
@@ -277,5 +285,221 @@ void MockBackendService::fetchTraining(const QString &teamId)
 
 void MockBackendService::syncMatchHistory(const QString &teamId)
 {
-    reply(Endpoint::SyncHistory, {{"teamId", teamId}}, 800);
+    reply(Endpoint::SyncHistory, {{"teamId", teamId}, {"syncedNew", 0}, {"totalMatches", 26}}, 350);
+}
+
+void MockBackendService::fetchMatches(const QString &teamId, int offset, int limit)
+{
+    Q_UNUSED(teamId)
+    const int total = 26;
+    const int safeOffset = qMax(0, offset);
+    const int safeLimit = qBound(1, limit, 20);
+    const QStringList queues = {"Ranqueada Flex", "Normal (Escolha alternada)", "Ranqueada Solo/Duo"};
+    const QStringList champs = {"Aatrox", "LeeSin", "Orianna", "Jinx", "Nautilus"};
+    const QStringList roles = {"Top", "Jungle", "Mid", "ADC", "Sup"};
+
+    QVariantList items;
+    for (int i = safeOffset; i < qMin(total, safeOffset + safeLimit); ++i) {
+        const bool win = (i % 4) != 1;
+        const QString qName = queues.at(i % queues.size());
+        const int together = (qName == "Ranqueada Solo/Duo") ? 2 : (2 + (i % 4));
+        QVariantList tm;
+        for (int m = 0; m < together; ++m) {
+            const QString ck = champs.at((i + m) % champs.size());
+            tm.append(QVariantMap{
+                {"puuid", QString("p%1").arg(m + 1)},
+                {"nick", QString("Player%1").arg(m + 1)},
+                {"tag", "BR1"},
+                {"role", roles.at(m)},
+                {"championKey", ck},
+                {"championName", ck},
+                {"championIcon", QString("https://ddragon.leagueoflegends.com/cdn/15.15.1/img/champion/%1.png").arg(ck)},
+                {"kills", 3 + ((i + m) % 8)},
+                {"deaths", 1 + ((i + m) % 5)},
+                {"assists", 5 + ((i + m) % 10)},
+            });
+        }
+        items.append(QVariantMap{
+            {"id", QString("MOCK_MATCH_%1").arg(1000 + i)},
+            {"queueId", qName == "Ranqueada Solo/Duo" ? 420 : (qName == "Ranqueada Flex" ? 440 : 400)},
+            {"queueName", qName},
+            {"patch", "15.15"},
+            {"date", QString("%1/11/2026 21:%2").arg(28 - (i % 20), 2, 10, QChar('0')).arg(10 + (i % 45), 2, 10, QChar('0'))},
+            {"duration", QString("%1:%2").arg(26 + (i % 14)).arg(12 + (i % 40), 2, 10, QChar('0'))},
+            {"durationSec", (26 + (i % 14)) * 60 + 12},
+            {"allySide", 100},
+            {"win", win},
+            {"togetherCount", together},
+            {"allyKills", 28 + (i % 15)},
+            {"allyDeaths", 18 + (i % 14)},
+            {"allyAssists", 46 + (i % 20)},
+            {"allyGold", 58400 + i * 350},
+            {"teamMembers", tm},
+        });
+    }
+
+    reply(Endpoint::MatchList,
+          {{"matches", items},
+           {"total", total},
+           {"offset", safeOffset},
+           {"limit", safeLimit},
+           {"hasMore", (safeOffset + items.size()) < total}},
+          180);
+}
+
+void MockBackendService::fetchMatchDetail(const QString &teamId, const QString &matchId)
+{
+    Q_UNUSED(teamId)
+    const QStringList blueChamps = {"Aatrox", "LeeSin", "Orianna", "Jinx", "Nautilus"};
+    const QStringList redChamps = {"Camille", "Viego", "Sylas", "Kaisa", "Rell"};
+    const QStringList roles = {"Top", "Jungle", "Mid", "ADC", "Sup"};
+    const QStringList elos = {"Diamante II", "Mestre", "Diamante III", "Esmeralda I", "Platina I"};
+    const QList<int> sampleItems = {3071, 3153, 3031, 3089, 3157, 3111, 3340};
+
+    auto makeItemList = [&](int offset) {
+        QVariantList list;
+        for (int k = 0; k < 7; ++k) {
+            const int iid = sampleItems.at((k + offset) % sampleItems.size());
+            list.append(QVariantMap{
+                {"id", iid},
+                {"iconUrl", QString("https://ddragon.leagueoflegends.com/cdn/15.15.1/img/item/%1.png").arg(iid)},
+            });
+        }
+        return list;
+    };
+
+    QVariantList skillOrder;
+    const QStringList skillPattern = {"Q","W","E","Q","Q","R","Q","W","Q","W","R","W","W","E","E","R","E","E"};
+    for (const QString &s : skillPattern) skillOrder.append(s);
+
+    QVariantList abilities;
+    for (const QString &slot : {"Q", "W", "E", "R"})
+        abilities.append(QVariantMap{{"slot", slot}, {"name", "Habilidade " + slot}, {"iconUrl", ""}});
+
+    QVariantList itemTimeline = {
+        QVariantMap{{"timestampSec", 5}, {"timeLabel", "00:05"}, {"items", QVariantList{
+            QVariantMap{{"id", 1055}, {"iconUrl", "https://ddragon.leagueoflegends.com/cdn/15.15.1/img/item/1055.png"}},
+            QVariantMap{{"id", 2003}, {"iconUrl", "https://ddragon.leagueoflegends.com/cdn/15.15.1/img/item/2003.png"}},
+        }}},
+        QVariantMap{{"timestampSec", 390}, {"timeLabel", "06:30"}, {"items", QVariantList{
+            QVariantMap{{"id", 1001}, {"iconUrl", "https://ddragon.leagueoflegends.com/cdn/15.15.1/img/item/1001.png"}},
+            QVariantMap{{"id", 3071}, {"iconUrl", "https://ddragon.leagueoflegends.com/cdn/15.15.1/img/item/3071.png"}},
+        }}},
+        QVariantMap{{"timestampSec", 940}, {"timeLabel", "15:40"}, {"items", QVariantList{
+            QVariantMap{{"id", 3111}, {"iconUrl", "https://ddragon.leagueoflegends.com/cdn/15.15.1/img/item/3111.png"}},
+            QVariantMap{{"id", 3153}, {"iconUrl", "https://ddragon.leagueoflegends.com/cdn/15.15.1/img/item/3153.png"}},
+        }}},
+    };
+
+    QVariantList participants;
+    for (int i = 0; i < 10; ++i) {
+        const bool blue = (i < 5);
+        const int idx = i % 5;
+        const QString ck = blue ? blueChamps.at(idx) : redChamps.at(idx);
+        const QString nick = blue ? QString("Player%1").arg(idx + 1) : QString("Rival%1").arg(idx + 1);
+        participants.append(QVariantMap{
+            {"participantId", i + 1},
+            {"puuid", QString(blue ? "p%1" : "r%1").arg(idx + 1)},
+            {"nick", nick},
+            {"tag", "BR1"},
+            {"displayName", nick + "#BR1"},
+            {"side", blue ? 100 : 200},
+            {"lane", roles.at(idx)},
+            {"win", blue},
+            {"elo", elos.at(idx)},
+            {"partyId", blue && idx < 3 ? 1 : (!blue && idx >= 3 ? 2 : 0)},
+            {"isTeamMember", blue && idx < 3},
+            {"championId", 100 + i},
+            {"championKey", ck},
+            {"championName", ck},
+            {"championIcon", QString("https://ddragon.leagueoflegends.com/cdn/15.15.1/img/champion/%1.png").arg(ck)},
+            {"level", 16 + (idx % 3)},
+            {"kills", blue ? (4 + idx * 2) : (2 + idx)},
+            {"deaths", blue ? (2 + (idx % 3)) : (5 + idx)},
+            {"assists", blue ? (8 + idx * 2) : (4 + idx)},
+            {"killParticipation", blue ? (48 + idx * 6) : (35 + idx * 5)},
+            {"cs", idx == 4 ? 48 : (210 + idx * 24)},
+            {"gold", 11200 + idx * 1450},
+            {"visionScore", idx == 4 ? 86 : (26 + idx * 5)},
+            {"wardsPlaced", idx == 4 ? 34 : 11},
+            {"wardsKilled", idx == 4 ? 12 : 4},
+            {"controlWards", idx == 4 ? 7 : 2},
+            {"damageToChampions", 14500 + idx * 6800},
+            {"damageToStructures", 2400 + idx * 1500},
+            {"damageToObjectives", 6500 + (idx == 1 ? 19000 : idx * 2200)},
+            {"spells", QVariantList{
+                QVariantMap{{"id", 4}, {"name", "Flash"}, {"iconUrl", "https://ddragon.leagueoflegends.com/cdn/15.15.1/img/spell/SummonerFlash.png"}},
+                QVariantMap{{"id", 12}, {"name", "Teleporte"}, {"iconUrl", "https://ddragon.leagueoflegends.com/cdn/15.15.1/img/spell/SummonerTeleport.png"}},
+            }},
+            {"runes", QVariantMap{
+                {"keystoneName", "Conquistador"},
+                {"keystoneIcon", "https://ddragon.leagueoflegends.com/cdn/img/perk-images/Styles/Precision/Conqueror/Conqueror.png"},
+                {"subStyleName", "Determinação"},
+                {"subStyleIcon", "https://ddragon.leagueoflegends.com/cdn/img/perk-images/Styles/7204_Resolve.png"},
+            }},
+            {"items", makeItemList(i)},
+            {"itemTimeline", itemTimeline},
+            {"skillOrder", skillOrder},
+            {"abilities", abilities},
+        });
+    }
+
+    QVariantList goldSeries = {0, 220, -410, 680, 1450, 920, -640, 1850, 3200, 4100, 5600};
+    QVariantList blueBans, redBans;
+    for (const QString &ck : {"Zed", "Yasuo", "Blitzcrank", "Darius", "Draven"})
+        blueBans.append(QVariantMap{{"championName", ck}, {"iconUrl", QString("https://ddragon.leagueoflegends.com/cdn/15.15.1/img/champion/%1.png").arg(ck)}});
+    for (const QString &ck : {"Leona", "Thresh", "Ahri", "Graves", "Jax"})
+        redBans.append(QVariantMap{{"championName", ck}, {"iconUrl", QString("https://ddragon.leagueoflegends.com/cdn/15.15.1/img/champion/%1.png").arg(ck)}});
+
+    QVariantMap detail{
+        {"id", matchId},
+        {"queueId", 440},
+        {"queueName", "Ranqueada Flex"},
+        {"patch", "15.15"},
+        {"date", "25/11/2026 22:19"},
+        {"duration", "32:45"},
+        {"durationSec", 1965},
+        {"allySide", 100},
+        {"win", true},
+        {"teams", QVariantMap{
+            {"100", QVariantMap{
+                {"side", 100}, {"label", "TIME AZUL"}, {"win", true},
+                {"kills", 40}, {"deaths", 20}, {"assists", 60}, {"totalGold", 64800},
+                {"objectives", QVariantMap{{"towers", 9}, {"inhibitors", 2}, {"barons", 1}, {"dragons", 3}, {"voidgrubs", 5}, {"heralds", 1}}},
+                {"bans", blueBans},
+            }},
+            {"200", QVariantMap{
+                {"side", 200}, {"label", "TIME VERMELHO"}, {"win", false},
+                {"kills", 20}, {"deaths", 40}, {"assists", 30}, {"totalGold", 51200},
+                {"objectives", QVariantMap{{"towers", 3}, {"inhibitors", 0}, {"barons", 0}, {"dragons", 1}, {"voidgrubs", 1}, {"heralds", 0}}},
+                {"bans", redBans},
+            }},
+        }},
+        {"participants", participants},
+        {"goldDiffSeries", goldSeries},
+    };
+    reply(Endpoint::MatchDetail, detail, 160);
+}
+
+void MockBackendService::fetchTeamSummary(const QString &teamId)
+{
+    const QVariantMap analysis = loadJson(":/mock/analysis.json");
+    const QVariantMap gen = analysis.value("general").toMap();
+    QVariantList recent;
+    const QVariantList rawMatches = gen.value("matches").toList();
+    for (int i = 0; i < rawMatches.size(); ++i) {
+        QVariantMap m = rawMatches.at(i).toMap();
+        m["id"] = QString("MOCK_MATCH_%1").arg(1000 + i);
+        m["win"] = (m.value("result").toString() == "Vitória");
+        recent.append(m);
+    }
+    reply(Endpoint::TeamSummary,
+          {{"teamId", teamId},
+           {"totalMatches", 26},
+           {"wins", 17},
+           {"winRate", 65.4},
+           {"updatedAt", analysis.value("updatedAt")},
+           {"groups", gen.value("groups")},
+           {"recentMatches", recent}},
+          180);
 }

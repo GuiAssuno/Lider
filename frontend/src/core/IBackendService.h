@@ -40,7 +40,11 @@ public:
         DraftCatalog,  ///< payload: ver resources/mock/draft.json
         DraftAnalysis, ///< payload: { seq, allyType, confidence, suggestions[], ... }
         Training,      ///< payload: ver resources/mock/training.json
-        SyncHistory    ///< payload: { teamId }  (disparado apos fim de partida)
+        SyncHistory,   ///< payload: { teamId, syncedNew, totalMatches }
+        UploadLogo,    ///< payload: { teamId, logoPath }  (URL publica do logo recodificado)
+        MatchList,     ///< payload: { matches:[...], total, offset, limit, hasMore }
+        MatchDetail,   ///< payload: detalhe completo da partida (10 jogadores, itens, ouro, danos, skills)
+        TeamSummary    ///< payload: { totalMatches, wins, winRate, updatedAt, groups[], recentMatches[] }
     };
     Q_ENUM(Endpoint)
 
@@ -48,16 +52,21 @@ public:
     ~IBackendService() override = default;
 
     // ---- Autenticacao, sessao e perfil (RF-L01..L04) ------------------------
+    // Login apenas por e-mail e senha. O cadastro exige a conta Riot (Nick#Tag),
+    // e o servidor vincula o PUUID a conta no momento da criacao.
     virtual void loginWithCredentials(const QString &email, const QString &password) = 0;
-    virtual void registerWithCredentials(const QString &email, const QString &password) = 0;
-    virtual void loginWithRiot() = 0;
+    virtual void registerWithCredentials(const QString &email, const QString &password,
+                                         const QString &nick, const QString &tag,
+                                         const QString &region) = 0;
     virtual void restoreSession() = 0;
     virtual void logoutSession() = 0;
     virtual void linkRiotAccount(const QString &nick, const QString &tag, const QString &region) = 0;
 
     // ---- Times (RF-L07..L10) ------------------------------------------------
+    /// id vazio => criacao. Se `logoPath` for um arquivo local (file://), a implementacao
+    /// envia o logo logo apos salvar (UploadLogo). URLs http(s) significam "logo inalterado".
+    virtual void saveTeam(const QVariantMap &team) = 0;
     virtual void fetchTeams() = 0;
-    virtual void saveTeam(const QVariantMap &team) = 0;       ///< id vazio => criacao
     virtual void deleteTeam(const QString &teamId) = 0;
     virtual void setActiveTeam(const QString &teamId) = 0;
 
@@ -74,8 +83,11 @@ public:
     // ---- Treino (RF-T01..T03) -----------------------------------------------
     virtual void fetchTraining(const QString &teamId) = 0;
 
-    // ---- Sincronizacao (RF-L12) ---------------------------------------------
+    // ---- Historico e sincronizacao de partidas (RF-L12 / RF-A05) ------------
     virtual void syncMatchHistory(const QString &teamId) = 0;
+    virtual void fetchMatches(const QString &teamId, int offset = 0, int limit = 20) = 0;
+    virtual void fetchMatchDetail(const QString &teamId, const QString &matchId) = 0;
+    virtual void fetchTeamSummary(const QString &teamId) = 0;
 
 signals:
     void responseReady(IBackendService::Endpoint endpoint, const QVariantMap &payload);

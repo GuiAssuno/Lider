@@ -7,13 +7,14 @@ Button {
     id: control
     property string variant: "primary"
     property string glyph: ""
+    property bool compact: false
 
-    implicitHeight: 38
-    implicitWidth: label.implicitWidth + 32
-    leftPadding: 16
-    rightPadding: 16
+    implicitHeight: compact ? 32 : 38
+    implicitWidth: label.implicitWidth + (compact ? 22 : 32)
+    leftPadding: compact ? 11 : 16
+    rightPadding: compact ? 11 : 16
     hoverEnabled: true
-    font.pixelSize: Theme.fontMd
+    font.pixelSize: compact ? Theme.fontSm : Theme.fontMd
     font.bold: true
     opacity: enabled ? 1.0 : 0.45
 
@@ -29,7 +30,7 @@ Button {
         elide: Text.ElideRight
     }
     background: Rectangle {
-        radius: 10
+        radius: control.compact ? 8 : 10
         border.width: control.variant === "primary" ? 0 : 1
         border.color: control.variant === "danger" ? Theme.alpha(Theme.red, 0.7) : Theme.alpha(Theme.accent, 0.7)
         color: {

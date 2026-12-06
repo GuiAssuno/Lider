@@ -24,9 +24,36 @@ class ProfileOut(BaseModel):
     iconUrl: str = ""
 
 
+def _clean_nick(value: str) -> str:
+    cleaned = value.strip()
+    if not cleaned or len(cleaned) > 64:
+        raise ValueError("Informe um Nick válido (até 64 caracteres).")
+    return cleaned
+
+
+def _clean_riot_tag(value: str) -> str:
+    cleaned = value.strip().lstrip("#")
+    if not cleaned or len(cleaned) > 16:
+        raise ValueError("Informe uma Tag válida (até 16 caracteres).")
+    return cleaned
+
+
+def _clean_region(value: str) -> str:
+    cleaned = value.strip().upper()
+    if cleaned not in VALID_REGIONS:
+        valid = ", ".join(VALID_REGIONS)
+        raise ValueError(f"Região inválida. Use uma das opções: {valid}.")
+    return cleaned
+
+
 class RegisterRequest(BaseModel):
+    """Cadastro: e-mail + senha + conta Riot (Nick#Tag) vinculada na criação."""
+
     email: EmailStr
     password: str
+    nick: str
+    tag: str
+    region: str = "BR"
 
     @field_validator("email", mode="before")
     @classmethod
@@ -43,6 +70,21 @@ class RegisterRequest(BaseModel):
         if len(value) > 128:
             raise ValueError("A senha deve ter no máximo 128 caracteres.")
         return value
+
+    @field_validator("nick")
+    @classmethod
+    def validate_nick(cls, value: str) -> str:
+        return _clean_nick(value)
+
+    @field_validator("tag")
+    @classmethod
+    def validate_tag(cls, value: str) -> str:
+        return _clean_riot_tag(value)
+
+    @field_validator("region")
+    @classmethod
+    def validate_region(cls, value: str) -> str:
+        return _clean_region(value)
 
 
 class LoginRequest(BaseModel):
@@ -102,27 +144,17 @@ class LinkRiotAccountRequest(BaseModel):
     @field_validator("nick")
     @classmethod
     def validate_nick(cls, value: str) -> str:
-        cleaned = value.strip()
-        if not cleaned or len(cleaned) > 64:
-            raise ValueError("Informe um Nick válido (até 64 caracteres).")
-        return cleaned
+        return _clean_nick(value)
 
     @field_validator("tag")
     @classmethod
     def validate_tag(cls, value: str) -> str:
-        cleaned = value.strip().lstrip("#")
-        if not cleaned or len(cleaned) > 16:
-            raise ValueError("Informe uma Tag válida (até 16 caracteres).")
-        return cleaned
+        return _clean_riot_tag(value)
 
     @field_validator("region")
     @classmethod
     def validate_region(cls, value: str) -> str:
-        cleaned = value.strip().upper()
-        if cleaned not in VALID_REGIONS:
-            valid = ", ".join(VALID_REGIONS)
-            raise ValueError(f"Região inválida. Use uma das opções: {valid}.")
-        return cleaned
+        return _clean_region(value)
 
 
 class LinkRiotAccountResponse(BaseModel):
@@ -145,12 +177,32 @@ class ActiveTeamResponse(BaseModel):
     activeTeamId: str
 
 
+_ROLE_MAP: dict[str, str] = {
+    "": "",
+    "top": "Top",
+    "topo": "Top",
+    "jungle": "Jungle",
+    "jg": "Jungle",
+    "selva": "Jungle",
+    "mid": "Mid",
+    "meio": "Mid",
+    "adc": "ADC",
+    "bot": "ADC",
+    "atirador": "ADC",
+    "sup": "Sup",
+    "supp": "Sup",
+    "support": "Sup",
+    "suporte": "Sup",
+}
+
+
 class TeamMemberIn(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     id: str | None = None
     nick: str
     tag: str
+    role: str = ""
 
     @field_validator("nick")
     @classmethod
@@ -168,11 +220,23 @@ class TeamMemberIn(BaseModel):
             raise ValueError("Informe a Tag de todos os jogadores.")
         return cleaned
 
+    @field_validator("role", mode="before")
+    @classmethod
+    def validate_role(cls, value: object) -> str:
+        if value is None:
+            return ""
+        key = str(value).strip().lower()
+        if key not in _ROLE_MAP:
+            raise ValueError("Rota inválida. Use: Top, Jungle, Mid, ADC ou Sup.")
+        return _ROLE_MAP[key]
+
 
 class TeamMemberOut(BaseModel):
     id: str
     nick: str
     tag: str
+    role: str = ""
+    rank: str = ""
 
 
 class TeamSaveRequest(BaseModel):
@@ -232,3 +296,8 @@ class TeamsListResponse(BaseModel):
 
 class DeleteTeamResponse(BaseModel):
     teamId: str
+
+
+class LogoUploadResponse(BaseModel):
+    teamId: str
+    logoPath: str

@@ -7,10 +7,27 @@ import Lider.Core
 ScrollPage {
     id: root
     margin: 0
+    readonly property var defaultRoles: ["Top", "Jungle", "Mid", "ADC", "Sup"]
     readonly property var p: Analysis.player
     readonly property var info: {
+        var tm = App.activeTeam.members || []
+        for (var i = 0; i < tm.length; i++) {
+            if (tm[i].id === p.id) {
+                var rk = tm[i].rank || ""
+                if (rk === "") {
+                    var amList = Analysis.data.members || []
+                    for (var k = 0; k < amList.length; k++)
+                        if (amList[k].id === tm[i].id && amList[k].rank) { rk = amList[k].rank; break }
+                }
+                return ({
+                    nick: tm[i].nick || "?",
+                    role: tm[i].role || defaultRoles[i % defaultRoles.length],
+                    rank: rk !== "" ? rk : "Sem elo"
+                })
+            }
+        }
         var m = Analysis.data.members || []
-        for (var i = 0; i < m.length; i++) if (m[i].id === p.id) return m[i]
+        for (var j = 0; j < m.length; j++) if (m[j].id === p.id) return m[j]
         return ({ nick: "?", role: "", rank: "" })
     }
 
@@ -30,10 +47,10 @@ ScrollPage {
         Layout.fillWidth: true
         columns: root.width > 760 ? 4 : 2
         columnSpacing: 14; rowSpacing: 14
-        StatCard { label: "KDA"; value: root.p.kda.toFixed(1); tint: Theme.accent }
-        StatCard { label: "Participação em abates"; value: root.p.kp + "%"; tint: Theme.blue }
-        StatCard { label: "Visão / min"; value: root.p.visionPerMin.toFixed(2); tint: Theme.teal }
-        StatCard { label: "Farm (CS / min)"; value: root.p.csPerMin.toFixed(1); tint: Theme.gold }
+        StatCard { label: "KDA"; value: Number(root.p.kda || 0).toFixed(1); tint: Theme.accent }
+        StatCard { label: "Participação em abates"; value: (root.p.kp || 0) + "%"; tint: Theme.blue }
+        StatCard { label: "Visão / min"; value: Number(root.p.visionPerMin || 0).toFixed(2); tint: Theme.teal }
+        StatCard { label: "Farm (CS / min)"; value: Number(root.p.csPerMin || 0).toFixed(1); tint: Theme.gold }
     }
 
     GridLayout {

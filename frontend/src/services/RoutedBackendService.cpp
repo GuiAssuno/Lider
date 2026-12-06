@@ -16,6 +16,11 @@ RoutedBackendService::RoutedBackendService(IBackendService *realService,
           Endpoint::SaveTeam,
           Endpoint::DeleteTeam,
           Endpoint::ActiveTeam,
+          Endpoint::UploadLogo,
+          Endpoint::SyncHistory,
+          Endpoint::MatchList,
+          Endpoint::MatchDetail,
+          Endpoint::TeamSummary,
       }
 {
     auto forwardSignals = [this](IBackendService *svc) {
@@ -39,14 +44,11 @@ void RoutedBackendService::loginWithCredentials(const QString &email, const QStr
     targetFor(Endpoint::Login)->loginWithCredentials(email, password);
 }
 
-void RoutedBackendService::registerWithCredentials(const QString &email, const QString &password)
+void RoutedBackendService::registerWithCredentials(const QString &email, const QString &password,
+                                                   const QString &nick, const QString &tag,
+                                                   const QString &region)
 {
-    targetFor(Endpoint::Register)->registerWithCredentials(email, password);
-}
-
-void RoutedBackendService::loginWithRiot()
-{
-    targetFor(Endpoint::Login)->loginWithRiot();
+    targetFor(Endpoint::Register)->registerWithCredentials(email, password, nick, tag, region);
 }
 
 void RoutedBackendService::restoreSession()
@@ -113,4 +115,19 @@ void RoutedBackendService::fetchTraining(const QString &teamId)
 void RoutedBackendService::syncMatchHistory(const QString &teamId)
 {
     targetFor(Endpoint::SyncHistory)->syncMatchHistory(teamId);
+}
+
+void RoutedBackendService::fetchMatches(const QString &teamId, int offset, int limit)
+{
+    targetFor(Endpoint::MatchList)->fetchMatches(teamId, offset, limit);
+}
+
+void RoutedBackendService::fetchMatchDetail(const QString &teamId, const QString &matchId)
+{
+    targetFor(Endpoint::MatchDetail)->fetchMatchDetail(teamId, matchId);
+}
+
+void RoutedBackendService::fetchTeamSummary(const QString &teamId)
+{
+    targetFor(Endpoint::TeamSummary)->fetchTeamSummary(teamId);
 }

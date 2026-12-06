@@ -14,6 +14,7 @@ QtObject {
     readonly property var pages: ({
         "teams":               { file: "TeamsPage.qml",              requiresTeam: false },
         "analysis":            { file: "AnalysisPage.qml",           requiresTeam: true  },
+        "matches":             { file: "MatchHistoryPage.qml",       requiresTeam: true  },
         "draft.composition":   { file: "DraftCompositionPage.qml",   requiresTeam: true  },
         "draft.simulation":    { file: "DraftSimulationPage.qml",    requiresTeam: true  },
         "draft.archetypes":    { file: "DraftArchetypesPage.qml",    requiresTeam: true  },
@@ -28,7 +29,8 @@ QtObject {
         { title: "LAUNCHER", items: [
             { route: "teams", label: "Meus Times", icon: "teams" } ] },
         { title: "ANÁLISE DE EQUIPE", items: [
-            { route: "analysis", label: "Painel do Time", icon: "analysis" } ] },
+            { route: "analysis", label: "Painel do Time",        icon: "analysis" },
+            { route: "matches",  label: "Histórico de Partidas", icon: "history"  } ] },
         { title: "DRAFT", items: [
             { route: "draft.composition", label: "Composição",     icon: "compose"  },
             { route: "draft.simulation",  label: "Simulação",      icon: "simulate" },
