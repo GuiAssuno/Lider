@@ -45,11 +45,33 @@ Item {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 elide: Text.ElideRight
-                text: Matches.syncing
-                      ? "Sincronizando histórico dos membros na Riot API…"
-                      : ("Exibindo " + Matches.matches.length + " de " + Matches.total + " partidas encontradas (ordenadas por data)")
-                color: Theme.textDim
+                text: Matches.syncStatus !== ""
+                      ? Matches.syncStatus
+                      : (Matches.syncing
+                         ? "Sincronizando histórico dos membros na Riot API…"
+                         : ("Exibindo " + Matches.matches.length + " de " + Matches.total + " partidas conjuntas salvas"))
+                color: Matches.collectingSeason ? Theme.gold : Theme.textDim
                 font.pixelSize: Theme.fontSm
+            }
+            NeonComboBox {
+                implicitWidth: root.width < 920 ? 150 : 185
+                implicitHeight: 34
+                font.pixelSize: Theme.fontSm
+                model: Analysis.seasonOptions
+                currentIndex: Analysis.seasonIndex
+                onActivated: idx => Analysis.selectSeasonIndex(idx)
+            }
+            NeonButton {
+                compact: true
+                variant: Matches.collectingSeason ? "danger" : "ghost"
+                text: Matches.collectingSeason ? "Pausar coleta" : "Coletar Temporada"
+                glyph: Icons.glyph("refresh")
+                onClicked: {
+                    if (Matches.collectingSeason)
+                        Matches.stopSeasonCollection()
+                    else
+                        Matches.startSeasonCollection()
+                }
             }
             NeonButton {
                 compact: true

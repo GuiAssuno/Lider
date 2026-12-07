@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 import hashlib
 import logging
+import time
 from typing import Any
 from urllib.parse import quote
 
@@ -129,6 +130,96 @@ class RiotClient:
         self.mode = mode
         self.api_key = api_key
         self.timeout_seconds = timeout_seconds
+        self._dd_version: str = ""
+        # Controle dinamico dos cabecalhos X-App-Rate-Limit / X-App-Rate-Limit-Count da Riot
+        self._window_remaining: dict[int, int] = {}
+        self._exhausted_until: float = 0.0
+
+    async def _get_ddragon_version(self, client: httpx.AsyncClient) -> str:
+        """Obtém e faz cache da versão mais recente do Data Dragon para suportar ícones novos."""
+        if self._dd_version:
+            return self._dd_version
+        try:
+            resp = await client.get("https://ddragon.leagueoflegends.com/api/versions.json", timeout=4.0)
+            if resp.status_code == 200:
+                versions = resp.json()
+                if isinstance(versions, list) and versions and isinstance(versions[0], str):
+                    self._dd_version = versions[0].strip()
+                    return self._dd_version
+        except Exception:  # pragma: no cover - fallback seguro offline
+            pass
+        self._dd_version = "15.15.1"
+        return self._dd_version
+
+    async def _fetch_summoner_profile(
+        self,
+        client: httpx.AsyncClient,
+        *,
+        puuid: str,
+        region: str,
+    ) -> tuple[int, str]:
+        """Consulta summoner-v4 por PUUID para obter nível e ícone atual da conta (melhor esforço)."""
+        platform = _REGION_TO_PLATFORM.get(region.upper(), "br1")
+        url = (
+            f"https://{platform}.api.riotgames.com/lol/summoner/v4/summoners/"
+            f"by-puuid/{quote(puuid, safe='')}"
+        )
+        try:
+            resp = await client.get(url, headers={"X-Riot-Token": self.api_key})
+            self._observe_rate_headers(resp.headers)
+            if resp.status_code == 200:
+                data = resp.json()
+                if isinstance(data, dict):
+                    level = max(1, int(data.get("summonerLevel") or 1))
+                    icon_id = int(data.get("profileIconId") or 0)
+                    icon_url = ""
+                    if icon_id >= 0:
+                        dd_ver = await self._get_ddragon_version(client)
+                        icon_url = f"https://ddragon.leagueoflegends.com/cdn/{dd_ver}/img/profileicon/{icon_id}.png"
+                    return level, icon_url
+        except Exception as exc:  # pragma: no cover - erro transitorio de rede
+            logger.warning("Nao foi possivel obter summoner-v4 para %s: %s", puuid, exc)
+        return 1, ""
+
+    def _observe_rate_headers(self, headers: httpx.Headers) -> float:
+        """Lê os cabeçalhos de rate-limit da Riot e devolve pausa curta recomendada (segundos)."""
+        raw_limit = headers.get("X-App-Rate-Limit", "")
+        raw_count = headers.get("X-App-Rate-Limit-Count", "")
+        if not raw_limit or not raw_count:
+            return 0.0
+
+        limits: dict[int, int] = {}
+        for token in raw_limit.split(","):
+            parts = token.strip().split(":")
+            if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+                limits[int(parts[1])] = int(parts[0])
+
+        pause_sec = 0.0
+        for token in raw_count.split(","):
+            parts = token.strip().split(":")
+            if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+                win = int(parts[1])
+                cnt = int(parts[0])
+                lim = limits.get(win)
+                if lim is not None:
+                    rem = max(0, lim - cnt)
+                    self._window_remaining[win] = rem
+                    if win <= 2 and rem <= 3:
+                        pause_sec = max(pause_sec, 1.05)
+                    elif win >= 60 and rem <= 6:
+                        # Quase no teto da janela de 2 minutos: segura novas rajadas por ~22s
+                        self._exhausted_until = max(self._exhausted_until, time.monotonic() + 22.0)
+        return pause_sec
+
+    def quota_status(self, min_long_window_remaining: int = 8) -> tuple[bool, int]:
+        """Indica se ainda há folga segura na janela de 2 min da Riot API e segundos de espera."""
+        now = time.monotonic()
+        if now < self._exhausted_until:
+            return False, max(1, int(round(self._exhausted_until - now)))
+        for win, rem in self._window_remaining.items():
+            if win >= 60 and rem < min_long_window_remaining:
+                return False, 20
+        return True, 0
 
     async def resolve_account(
         self,
@@ -151,13 +242,15 @@ class RiotClient:
         seed = f"{nick.lower()}#{tag.lower()}".encode("utf-8")
         digest = hashlib.sha256(seed).hexdigest()
         puuid = f"fake_{digest}"
+        icon_id = 1 + (int(digest[:4], 16) % 28)
+        level = 50 + (int(digest[4:6], 16) % 300)
         return RiotAccount(
             puuid=puuid,
             nick=nick,
             tag=tag,
             region=region,
-            level=1,
-            icon_url="",
+            level=level,
+            icon_url=f"https://ddragon.leagueoflegends.com/cdn/15.15.1/img/profileicon/{icon_id}.png",
             highest_rank="",
         )
 
@@ -219,7 +312,10 @@ class RiotClient:
                 if not puuid:
                     raise AppError(502, "Resposta inesperada da Riot API.")
 
-                highest_rank = await self._fetch_highest_rank(client, puuid=puuid, region=region)
+                highest_rank, (level, icon_url) = await asyncio.gather(
+                    self._fetch_highest_rank(client, puuid=puuid, region=region),
+                    self._fetch_summoner_profile(client, puuid=puuid, region=region),
+                )
         except AppError:
             raise
         except httpx.TimeoutException as exc:
@@ -232,10 +328,91 @@ class RiotClient:
             nick=str(data.get("gameName") or nick),
             tag=str(data.get("tagLine") or tag),
             region=region,
-            level=1,
-            icon_url="",
+            level=level,
+            icon_url=icon_url,
             highest_rank=highest_rank,
         )
+
+    async def resolve_by_puuid(
+        self,
+        puuid: str,
+        region: str = "BR",
+        *,
+        client: httpx.AsyncClient | None = None,
+    ) -> RiotAccount | None:
+        """Busca o Nick#Tag ATUAL, nível, ícone de invocador e maior elo diretamente pelo PUUID."""
+        clean_puuid = puuid.strip()
+        clean_region = region.strip().upper() or "BR"
+        if self.mode != "real" or not self.api_key or not clean_puuid or clean_puuid.startswith("fake_"):
+            return None
+
+        cluster = _REGION_TO_CLUSTER.get(clean_region, "americas")
+        acc_url = f"https://{cluster}.api.riotgames.com/riot/account/v1/accounts/by-puuid/{quote(clean_puuid, safe='')}"
+
+        async def _run(http_client: httpx.AsyncClient) -> RiotAccount | None:
+            try:
+                acc_resp = await http_client.get(acc_url, headers={"X-Riot-Token": self.api_key})
+                self._observe_rate_headers(acc_resp.headers)
+                if acc_resp.status_code != 200:
+                    return None
+                acc_data = acc_resp.json()
+                game_name = str(acc_data.get("gameName") or "").strip()
+                tag_line = str(acc_data.get("tagLine") or "").strip()
+                if not game_name:
+                    return None
+                highest_rank, (level, icon_url) = await asyncio.gather(
+                    self._fetch_highest_rank(http_client, puuid=clean_puuid, region=clean_region),
+                    self._fetch_summoner_profile(http_client, puuid=clean_puuid, region=clean_region),
+                )
+                return RiotAccount(
+                    puuid=clean_puuid,
+                    nick=game_name,
+                    tag=tag_line or clean_region,
+                    region=clean_region,
+                    level=level,
+                    icon_url=icon_url,
+                    highest_rank=highest_rank,
+                )
+            except Exception as exc:  # pragma: no cover - melhor esforco
+                logger.warning("Falha ao atualizar identidade por PUUID (%s): %s", clean_puuid, exc)
+                return None
+
+        if client is not None:
+            return await _run(client)
+        async with self.session() as own_client:
+            return await _run(own_client)
+
+    async def refresh_identities_batch(
+        self,
+        puuid_regions: list[tuple[str, str]],
+        *,
+        max_concurrency: int = 4,
+    ) -> dict[str, RiotAccount]:
+        """Atualiza Nick#Tag, ícone, nível e elo em lote por PUUID respeitando a cota da Riot."""
+        if self.mode != "real" or not self.api_key or not puuid_regions:
+            return {}
+        ok_quota, _w = self.quota_status(min_long_window_remaining=12)
+        if not ok_quota:
+            return {}
+
+        dedup: dict[str, str] = {}
+        for uid, reg in puuid_regions:
+            if uid and not uid.startswith("fake_") and uid not in dedup:
+                dedup[uid] = reg or "BR"
+        if not dedup:
+            return {}
+
+        sem = asyncio.Semaphore(max(1, max_concurrency))
+        out: dict[str, RiotAccount] = {}
+        async with self.session() as client:
+            async def _one(u: str, r: str) -> None:
+                async with sem:
+                    acc = await self.resolve_by_puuid(u, r, client=client)
+                    if acc is not None:
+                        out[u] = acc
+
+            await asyncio.gather(*(_one(u, r) for u, r in dedup.items()))
+        return out
 
     # --------------------------------------------------------- Match-v5 ------
     @asynccontextmanager
@@ -264,17 +441,21 @@ class RiotClient:
                 params=params,
                 headers={"X-Riot-Token": self.api_key},
             )
-            if resp.status_code == 429 and attempt < 2:
-                retry_after = min(float(resp.headers.get("Retry-After", "2") or 2), 8.0)
-                await asyncio.sleep(max(0.5, retry_after))
-                continue
-            if resp.status_code == 404:
-                return None
+            short_pause = self._observe_rate_headers(resp.headers)
             if resp.status_code == 429:
+                retry_raw = float(resp.headers.get("Retry-After", "4") or 4)
+                self._exhausted_until = max(self._exhausted_until, time.monotonic() + min(retry_raw, 60.0))
+                if attempt < 2 and retry_raw <= 8.0:
+                    await asyncio.sleep(max(0.6, retry_raw))
+                    continue
                 raise AppError(
                     429,
-                    "Limite de consultas à Riot API atingido. Aguarde alguns instantes e tente de novo.",
+                    "Limite de consultas à Riot API atingido. Os dados já baixados foram salvos; aguarde alguns segundos para continuar.",
                 )
+            if short_pause > 0:
+                await asyncio.sleep(short_pause)
+            if resp.status_code == 404:
+                return None
             if resp.status_code in (401, 403):
                 raise AppError(
                     502,
@@ -292,6 +473,9 @@ class RiotClient:
         region: str = "BR",
         count: int = 100,
         start: int = 0,
+        queue: int | None = None,
+        start_time: int | None = None,
+        end_time: int | None = None,
         client: httpx.AsyncClient | None = None,
     ) -> list[str]:
         cluster = _REGION_TO_CLUSTER.get(region.upper(), "americas")
@@ -299,25 +483,52 @@ class RiotClient:
             f"https://{cluster}.api.riotgames.com/lol/match/v5/matches/"
             f"by-puuid/{quote(puuid, safe='')}/ids"
         )
+        query_params: dict[str, Any] = {
+            "start": max(0, int(start)),
+            "count": min(max(1, int(count)), 100),
+        }
+        if queue is not None:
+            query_params["queue"] = int(queue)
+        if start_time is not None and start_time > 0:
+            query_params["startTime"] = int(start_time)
+        if end_time is not None and end_time > 0:
+            query_params["endTime"] = int(end_time)
+
         try:
             if client is not None:
-                data = await self._get_json_with_retry(
-                    client,
-                    url,
-                    params={"start": start, "count": min(max(1, count), 100)},
-                )
+                data = await self._get_json_with_retry(client, url, params=query_params)
                 return [str(x) for x in (data or []) if x]
             async with self.session() as own_client:
-                data = await self._get_json_with_retry(
-                    own_client,
-                    url,
-                    params={"start": start, "count": min(max(1, count), 100)},
-                )
+                data = await self._get_json_with_retry(own_client, url, params=query_params)
                 return [str(x) for x in (data or []) if x]
         except AppError:
             raise
         except httpx.TimeoutException as exc:
             raise AppError(504, "Tempo esgotado ao buscar histórico na Riot API.") from exc
+        except httpx.HTTPError as exc:
+            raise AppError(502, "Não foi possível comunicar com a Riot API.") from exc
+
+    async def fetch_match_detail_only(
+        self,
+        match_id: str,
+        *,
+        region: str = "BR",
+        client: httpx.AsyncClient | None = None,
+    ) -> dict[str, Any] | None:
+        """Busca apenas o JSON principal da partida (1 requisição — ideal para partidas solo)."""
+        cluster = _REGION_TO_CLUSTER.get(region.upper(), "americas")
+        detail_url = f"https://{cluster}.api.riotgames.com/lol/match/v5/matches/{quote(match_id, safe='')}"
+        try:
+            if client is not None:
+                data = await self._get_json_with_retry(client, detail_url)
+                return data if isinstance(data, dict) else None
+            async with self.session() as own_client:
+                data = await self._get_json_with_retry(own_client, detail_url)
+                return data if isinstance(data, dict) else None
+        except AppError:
+            raise
+        except httpx.TimeoutException as exc:
+            raise AppError(504, "Tempo esgotado ao baixar partida na Riot API.") from exc
         except httpx.HTTPError as exc:
             raise AppError(502, "Não foi possível comunicar com a Riot API.") from exc
 

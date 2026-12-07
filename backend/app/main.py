@@ -15,10 +15,11 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.config import Settings, get_settings
 from app.db import Database
 from app.errors import AppError
-from app.routers import auth, matches, me, teams
+from app.routers import analysis, auth, draft, matches, me, teams
 from app.services.rate_limit import SlidingWindowLimiter
 from app.services.riot_client import RiotClient
 from app.services.storage_service import LocalLogoStorage
+from scripts.migrate import apply_migrations
 
 logger = logging.getLogger("lider.api")
 
@@ -56,6 +57,9 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             level=getattr(logging, settings.log_level.upper(), logging.INFO),
             format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
         )
+        applied = await apply_migrations(settings.database_url)
+        if applied:
+            logger.info("Migracoes SQL aplicadas automaticamente na inicializacao: %s", applied)
         db = Database(settings.database_url)
         await db.connect()
         app.state.settings = settings
@@ -136,6 +140,8 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     app.include_router(me.router)
     app.include_router(teams.router)
     app.include_router(matches.router)
+    app.include_router(analysis.router)
+    app.include_router(draft.router)
 
     # Arquivos de logo em desenvolvimento. Em produção, sirva pelo CDN/armazenamento de objetos.
     app.mount("/media", ImmutableStaticFiles(directory=str(logo_storage.root)), name="media")

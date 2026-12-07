@@ -25,7 +25,10 @@ NeonPopup {
         var q = query.trim().toLowerCase()
         for (var i = 0; i < all.length; i++) {
             if (q !== "" && all[i].name.toLowerCase().indexOf(q) < 0) continue
-            if (q === "" && roleFilter !== "" && all[i].role !== roleFilter) continue
+            if (q === "" && roleFilter !== "") {
+                var rlist = all[i].roles || [all[i].role]
+                if (rlist.indexOf(roleFilter) < 0) continue
+            }
             out.push(all[i])
         }
         return out
@@ -47,7 +50,14 @@ NeonPopup {
             Column {
                 anchors.centerIn: parent
                 spacing: 4
-                ChampionIcon { anchors.horizontalCenter: parent.horizontalCenter; size: 52; championId: cell.modelData.id; name: cell.modelData.name; dimmed: cell.taken }
+                ChampionIcon {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    size: 52
+                    championId: cell.modelData.id
+                    name: cell.modelData.name
+                    source: cell.modelData.iconUrl || ""
+                    dimmed: cell.taken
+                }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; text: cell.modelData.name; color: cell.taken ? Theme.textMuted : Theme.text; font.pixelSize: Theme.fontXs }
             }
             MouseArea {

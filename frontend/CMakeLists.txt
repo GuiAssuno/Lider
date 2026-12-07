@@ -27,6 +27,10 @@ qt_add_executable(lider
     src/services/TokenStore.cpp
     src/services/HttpBackendService.h
     src/services/HttpBackendService.cpp
+    src/services/LcuBridge.h
+    src/services/LcuBridge.cpp
+    src/services/LcuTranslator.h
+    src/services/LcuTranslator.cpp
     src/services/RoutedBackendService.h
     src/services/RoutedBackendService.cpp
     src/services/MockBackendService.h
@@ -62,7 +66,6 @@ qt_add_resources(lider "mock_data"
         resources/mock/teams.json
         resources/mock/analysis.json
         resources/mock/players.json
-        resources/mock/draft.json
         resources/mock/training.json
 )
 
@@ -114,6 +117,7 @@ qt_add_qml_module(lider
         qml/components/TitleBar.qml
         qml/components/Toast.qml
         # --- diálogos ---
+        qml/dialogs/AthleteAccountsDialog.qml
         qml/dialogs/ChampionPicker.qml
         qml/dialogs/ConfirmDialog.qml
         qml/dialogs/LogViewerDialog.qml

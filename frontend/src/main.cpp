@@ -34,6 +34,7 @@
 
 #include "core/AppLogger.h"
 #include "services/HttpBackendService.h"
+#include "services/LcuBridge.h"
 #include "services/MockBackendService.h"
 #include "services/MockLcuBridge.h"
 #include "services/RoutedBackendService.h"
@@ -85,7 +86,8 @@ int main(int argc, char *argv[])
     QCommandLineOption shotOpt("screenshot", "Salva captura e encerra.", "arquivo");
     QCommandLineOption delayOpt("delay", "Espera (ms) antes da captura.", "ms", "2500");
     QCommandLineOption simOpt("simulate", "Inicia a simulação de draft após o login demo.");
-    cli.addOptions({apiUrlOpt, routeOpt, shotOpt, delayOpt, simOpt});
+    QCommandLineOption mockLcuOpt("mock-lcu", "Usa LCU simulado em vez do cliente real do League of Legends.");
+    cli.addOptions({apiUrlOpt, routeOpt, shotOpt, delayOpt, simOpt, mockLcuOpt});
     cli.process(app);
 
     const QString apiUrl = cli.isSet(apiUrlOpt)
@@ -107,7 +109,15 @@ int main(int argc, char *argv[])
         qInfo() << "Rodando em modo demonstração (mock — defina LIDER_API_URL para conectar à API).";
     }
 
-    MockLcuBridge lcu;
+    std::unique_ptr<ILcuBridge> lcuPtr;
+    if (!apiUrl.isEmpty() && !cli.isSet(simOpt) && !cli.isSet(mockLcuOpt)) {
+        qInfo() << "Usando ponte LCU real (somente leitura) para o cliente local do League of Legends.";
+        lcuPtr = std::make_unique<LcuBridge>();
+    } else {
+        qInfo() << "Usando ponte LCU simulada (MockLcuBridge).";
+        lcuPtr = std::make_unique<MockLcuBridge>();
+    }
+    ILcuBridge &lcu = *lcuPtr;
 
     // ---- Controllers (ViewModels) ----
     AppController appCtl(backend, &lcu);
@@ -122,6 +132,10 @@ int main(int argc, char *argv[])
         matches.setTeamId(id);
         draft.setTeamId(id);
         training.setTeamId(id);
+    });
+    // Sincroniza a temporada selecionada entre Analise e Historico de Partidas.
+    QObject::connect(&analysis, &AnalysisController::seasonChanged, &app, [&] {
+        matches.setSeason(analysis.season());
     });
 
     qmlRegisterSingletonInstance("Lider.Core", 1, 0, "App", &appCtl);

@@ -92,15 +92,20 @@ def _unique_violation_message(exc: asyncpg.UniqueViolationError) -> str:
 async def _upsert_athlete(conn: asyncpg.Connection, account) -> None:
     await conn.execute(
         """
-        INSERT INTO atletas (puuid, nick, tag, regiao, nivel, elo_maior, icone_url)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        INSERT INTO atletas (
+            puuid, nick, tag, regiao, nivel, elo_maior, icone_url,
+            identidade_oficial, identidade_sincronizada_em
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, NOW())
         ON CONFLICT (puuid) DO UPDATE SET
             nick = EXCLUDED.nick,
             tag = EXCLUDED.tag,
             regiao = EXCLUDED.regiao,
-            nivel = EXCLUDED.nivel,
+            nivel = GREATEST(1, EXCLUDED.nivel),
             elo_maior = CASE WHEN EXCLUDED.elo_maior <> '' THEN EXCLUDED.elo_maior ELSE atletas.elo_maior END,
-            icone_url = EXCLUDED.icone_url,
+            icone_url = CASE WHEN EXCLUDED.icone_url <> '' THEN EXCLUDED.icone_url ELSE atletas.icone_url END,
+            identidade_oficial = TRUE,
+            identidade_sincronizada_em = NOW(),
             atualizado_em = NOW()
         """,
         account.puuid,
@@ -180,9 +185,12 @@ async def login_user(
     db: Database,
     settings: Settings,
     *,
+    riot_client: RiotClient | None = None,
     email: str,
     password: str,
 ) -> AuthResponse:
+    from app.services import team_service
+
     normalized_email = email.strip().lower()
     row = await db.fetchrow(
         """
@@ -201,6 +209,16 @@ async def login_user(
 
     assert row is not None
     user_id = int(row["id"])
+
+    if row["atleta_puuid"] and riot_client is not None:
+        refreshed = await team_service.refresh_athletes_live_identity(
+            db,
+            riot_client,
+            [(str(row["atleta_puuid"]), str(row["regiao"] or "BR"))],
+            force=False,
+        )
+        if refreshed:
+            row = await _fetch_user_profile_row(db, user_id) or row
 
     async with db.transaction() as conn:
         if password_needs_rehash(stored_hash):
@@ -324,10 +342,28 @@ async def logout_user(db: Database, *, raw_refresh_token: str | None) -> None:
     )
 
 
-async def get_me(db: Database, *, user_id: int) -> MeResponse:
+async def get_me(
+    db: Database,
+    *,
+    riot_client: RiotClient | None = None,
+    user_id: int,
+) -> MeResponse:
+    from app.services import team_service
+
     row = await _fetch_user_profile_row(db, user_id)
     if row is None:
         raise AppError(401, _SESSION_EXPIRED_MSG)
+
+    if row["atleta_puuid"] and riot_client is not None:
+        refreshed = await team_service.refresh_athletes_live_identity(
+            db,
+            riot_client,
+            [(str(row["atleta_puuid"]), str(row["regiao"] or "BR"))],
+            force=False,
+        )
+        if refreshed:
+            row = await _fetch_user_profile_row(db, user_id) or row
+
     profile, needs_link = _row_to_profile(row)
     active_team_id = str(row["time_ativo_id"]) if row["time_ativo_id"] is not None else ""
     return MeResponse(

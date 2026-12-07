@@ -1,8 +1,16 @@
 #include "MatchesController.h"
+#include <QDate>
 
 MatchesController::MatchesController(IBackendService *backend, QObject *parent)
     : BaseController(backend, parent)
+    , m_season(QString::number(QDate::currentDate().year()))
 {
+    m_seasonTimer.setSingleShot(true);
+    connect(&m_seasonTimer, &QTimer::timeout, this, [this] {
+        if (m_collectingSeason && !m_teamId.isEmpty() && !m_syncing)
+            triggerSyncBatch(true);
+    });
+
     connect(backend, &IBackendService::responseReady, this,
             [this](IBackendService::Endpoint ep, const QVariantMap &p) {
         using E = IBackendService::Endpoint;
@@ -32,8 +40,6 @@ MatchesController::MatchesController(IBackendService *backend, QObject *parent)
             setError({});
             emit matchesChanged();
 
-            // Se for a primeira abertura de um time recem-criado sem partidas no banco,
-            // dispara uma sincronizacao inicial automatica.
             if (m_total == 0 && !m_autoSyncedOnce && !m_syncing && !m_teamId.isEmpty()) {
                 m_autoSyncedOnce = true;
                 syncNow();
@@ -41,7 +47,6 @@ MatchesController::MatchesController(IBackendService *backend, QObject *parent)
         } else if (ep == E::MatchDetail) {
             m_detail = p;
             m_detailOpen = true;
-            // Seleciona por padrao o primeiro membro do nosso time na partida
             const QVariantList parts = p.value("participants").toList();
             int bestIdx = 0;
             for (int i = 0; i < parts.size(); ++i) {
@@ -66,15 +71,52 @@ MatchesController::MatchesController(IBackendService *backend, QObject *parent)
                 m_autoSyncedOnce = true;
                 syncNow();
             }
-        } else if (ep == E::SyncHistory) {
-            if (m_syncing) {
-                m_syncing = false;
-                emit syncingChanged();
-            }
+        } else if (ep == E::SaveTeam || ep == E::SaveAthleteAccounts) {
             if (!m_teamId.isEmpty()) {
                 reload();
                 reloadSummary();
             }
+        } else if (ep == E::SyncHistory) {
+            m_syncing = false;
+            m_hasMoreSeasonHistory = p.value("hasMoreSeasonHistory").toBool();
+            const int totTeam = p.value("totalMatches").toInt();
+            const int totSolo = p.value("totalSoloMatches").toInt();
+            const int newTeam = p.value("syncedNew").toInt();
+            const int newSolo = p.value("syncedSoloNew").toInt();
+            const bool rateLim = p.value("rateLimited").toBool();
+            const int retrySec = qMax(18, p.value("retryAfterSec").toInt());
+
+            if (!m_teamId.isEmpty()) {
+                reload();
+                reloadSummary();
+            }
+
+            if (m_collectingSeason && m_hasMoreSeasonHistory && !m_teamId.isEmpty()) {
+                if (rateLim) {
+                    m_syncStatus = QStringLiteral("Cota da Riot API controlada: %1 partidas de equipe + %2 solo já salvas. Retomando em %3s…")
+                                       .arg(totTeam).arg(totSolo).arg(retrySec);
+                    m_seasonTimer.start(retrySec * 1000);
+                } else {
+                    m_syncStatus = QStringLiteral("Coletando temporada: %1 partidas de equipe + %2 solo salvas (+%3 novas neste lote)…")
+                                       .arg(totTeam).arg(totSolo).arg(newTeam + newSolo);
+                    m_seasonTimer.start(3000);
+                }
+            } else {
+                if (m_collectingSeason) {
+                    m_collectingSeason = false;
+                    m_syncStatus = QStringLiteral("Temporada completa no banco: %1 partidas de equipe e %2 individuais salvas.")
+                                       .arg(totTeam).arg(totSolo);
+                } else if (rateLim) {
+                    m_syncStatus = QStringLiteral("Dados salvos (%1 equipe / %2 solo). Aguarde ~%3s para o próximo lote da Riot API.")
+                                       .arg(totTeam).arg(totSolo).arg(retrySec);
+                } else if (newTeam + newSolo > 0) {
+                    m_syncStatus = QStringLiteral("Sincronizado: +%1 partidas de equipe e +%2 individuais salvas.")
+                                       .arg(newTeam).arg(newSolo);
+                } else {
+                    m_syncStatus.clear();
+                }
+            }
+            emit syncingChanged();
         }
     });
 
@@ -89,11 +131,21 @@ MatchesController::MatchesController(IBackendService *backend, QObject *parent)
             }
             setError(msg);
         } else if (ep == E::SyncHistory) {
-            if (m_syncing) {
-                m_syncing = false;
-                emit syncingChanged();
+            m_syncing = false;
+            if (m_collectingSeason) {
+                // Pausa de seguranca e tenta continuar em caso de limite transitorio 429
+                if (msg.contains(QStringLiteral("Limite"), Qt::CaseInsensitive)) {
+                    m_syncStatus = QStringLiteral("Aguardando janela de 25s da Riot API para retomar a coleta da temporada…");
+                    m_seasonTimer.start(25000);
+                } else {
+                    m_collectingSeason = false;
+                    m_syncStatus.clear();
+                    setError(msg);
+                }
+            } else {
+                setError(msg);
             }
-            setError(msg);
+            emit syncingChanged();
         }
     });
 }
@@ -106,10 +158,32 @@ QVariantMap MatchesController::currentParticipant() const
     return {};
 }
 
+void MatchesController::setSeason(const QString &season)
+{
+    const QString clean = season.trimmed().isEmpty()
+                              ? QString::number(QDate::currentDate().year())
+                              : season.trimmed();
+    if (clean == m_season)
+        return;
+    stopSeasonCollection();
+    m_season = clean;
+    m_loaded = false;
+    m_summaryLoaded = false;
+    emit seasonChanged();
+    if (!m_teamId.isEmpty()) {
+        reload();
+        reloadSummary();
+    }
+}
+
 void MatchesController::setTeamId(const QString &id)
 {
     if (id == m_teamId)
         return;
+    m_seasonTimer.stop();
+    m_collectingSeason = false;
+    m_hasMoreSeasonHistory = false;
+    m_syncStatus.clear();
     m_teamId = id;
     m_loaded = false;
     m_summaryLoaded = false;
@@ -143,7 +217,7 @@ void MatchesController::reloadSummary()
 {
     if (m_teamId.isEmpty())
         return;
-    backend()->fetchTeamSummary(m_teamId);
+    backend()->fetchTeamSummary(m_teamId, m_season);
 }
 
 void MatchesController::ensureLoaded()
@@ -158,7 +232,7 @@ void MatchesController::reload()
         return;
     setLoading(true);
     setError({});
-    backend()->fetchMatches(m_teamId, 0, kPageSize);
+    backend()->fetchMatches(m_teamId, 0, kPageSize, m_season);
 }
 
 void MatchesController::loadMore()
@@ -167,17 +241,46 @@ void MatchesController::loadMore()
         return;
     m_loadingMore = true;
     emit loadingMoreChanged();
-    backend()->fetchMatches(m_teamId, m_matches.size(), kPageSize);
+    backend()->fetchMatches(m_teamId, m_matches.size(), kPageSize, m_season);
 }
 
-void MatchesController::syncNow()
+void MatchesController::triggerSyncBatch(bool deep)
 {
     if (m_teamId.isEmpty() || m_syncing)
         return;
     m_syncing = true;
     setError({});
     emit syncingChanged();
-    backend()->syncMatchHistory(m_teamId);
+    const QString targetSeason = (m_season == QStringLiteral("all"))
+                                     ? QString::number(QDate::currentDate().year())
+                                     : m_season;
+    backend()->syncMatchHistory(m_teamId, targetSeason, deep);
+}
+
+void MatchesController::syncNow()
+{
+    triggerSyncBatch(false);
+}
+
+void MatchesController::startSeasonCollection()
+{
+    if (m_teamId.isEmpty())
+        return;
+    m_collectingSeason = true;
+    m_syncStatus = QStringLiteral("Iniciando varredura de partidas da temporada na Riot API…");
+    emit syncingChanged();
+    if (!m_syncing)
+        triggerSyncBatch(true);
+}
+
+void MatchesController::stopSeasonCollection()
+{
+    m_seasonTimer.stop();
+    if (!m_collectingSeason)
+        return;
+    m_collectingSeason = false;
+    m_syncStatus = QStringLiteral("Coleta automática pausada. Todas as partidas já baixadas permanecem salvas.");
+    emit syncingChanged();
 }
 
 void MatchesController::openMatch(const QString &matchId)

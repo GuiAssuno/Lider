@@ -45,10 +45,12 @@ async def login(
     body: LoginRequest,
     db: Database = Depends(get_db),
     settings: Settings = Depends(get_settings),
+    riot_client: RiotClient = Depends(get_riot_client),
 ) -> AuthResponse:
     return await auth_service.login_user(
         db,
         settings,
+        riot_client=riot_client,
         email=str(body.email),
         password=body.password,
     )

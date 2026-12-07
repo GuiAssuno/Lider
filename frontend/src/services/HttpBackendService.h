@@ -38,16 +38,21 @@ public:
     void saveTeam(const QVariantMap &team) override;
     void deleteTeam(const QString &teamId) override;
     void setActiveTeam(const QString &teamId) override;
+    void saveAthleteAccounts(const QString &teamId, const QString &playerId,
+                             const QVariantMap &payload) override;
 
-    void fetchTeamAnalysis(const QString &teamId) override;
-    void fetchPlayerStats(const QString &teamId, const QString &playerId) override;
+    void fetchTeamAnalysis(const QString &teamId, const QString &season = {}) override;
+    void fetchPlayerStats(const QString &teamId, const QString &playerId,
+                          const QString &season = {}) override;
     void fetchDraftCatalog() override;
     void analyzeDraft(const QString &teamId, const QVariantMap &draft) override;
     void fetchTraining(const QString &teamId) override;
-    void syncMatchHistory(const QString &teamId) override;
-    void fetchMatches(const QString &teamId, int offset = 0, int limit = 20) override;
+    void syncMatchHistory(const QString &teamId, const QString &season = {},
+                          bool deep = false) override;
+    void fetchMatches(const QString &teamId, int offset = 0, int limit = 20,
+                      const QString &season = {}) override;
     void fetchMatchDetail(const QString &teamId, const QString &matchId) override;
-    void fetchTeamSummary(const QString &teamId) override;
+    void fetchTeamSummary(const QString &teamId, const QString &season = {}) override;
 
 private:
     struct PendingRequest {

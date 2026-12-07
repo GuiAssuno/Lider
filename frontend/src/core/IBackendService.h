@@ -42,9 +42,10 @@ public:
         Training,      ///< payload: ver resources/mock/training.json
         SyncHistory,   ///< payload: { teamId, syncedNew, totalMatches }
         UploadLogo,    ///< payload: { teamId, logoPath }  (URL publica do logo recodificado)
-        MatchList,     ///< payload: { matches:[...], total, offset, limit, hasMore }
-        MatchDetail,   ///< payload: detalhe completo da partida (10 jogadores, itens, ouro, danos, skills)
-        TeamSummary    ///< payload: { totalMatches, wins, winRate, updatedAt, groups[], recentMatches[] }
+        MatchList,           ///< payload: { matches:[...], total, offset, limit, hasMore }
+        MatchDetail,         ///< payload: detalhe completo da partida (10 jogadores, itens, ouro, danos, skills)
+        TeamSummary,         ///< payload: { totalMatches, wins, winRate, updatedAt, groups[], recentMatches[] }
+        SaveAthleteAccounts  ///< payload: { team:{...}, playerId }
     };
     Q_ENUM(Endpoint)
 
@@ -69,10 +70,13 @@ public:
     virtual void fetchTeams() = 0;
     virtual void deleteTeam(const QString &teamId) = 0;
     virtual void setActiveTeam(const QString &teamId) = 0;
+    virtual void saveAthleteAccounts(const QString &teamId, const QString &playerId,
+                                     const QVariantMap &payload) = 0;
 
     // ---- Analise do time (RF-A01..A08) --------------------------------------
-    virtual void fetchTeamAnalysis(const QString &teamId) = 0;
-    virtual void fetchPlayerStats(const QString &teamId, const QString &playerId) = 0;
+    virtual void fetchTeamAnalysis(const QString &teamId, const QString &season = {}) = 0;
+    virtual void fetchPlayerStats(const QString &teamId, const QString &playerId,
+                                  const QString &season = {}) = 0;
 
     // ---- Draft (RF-D01..D09) ------------------------------------------------
     virtual void fetchDraftCatalog() = 0;
@@ -84,10 +88,12 @@ public:
     virtual void fetchTraining(const QString &teamId) = 0;
 
     // ---- Historico e sincronizacao de partidas (RF-L12 / RF-A05) ------------
-    virtual void syncMatchHistory(const QString &teamId) = 0;
-    virtual void fetchMatches(const QString &teamId, int offset = 0, int limit = 20) = 0;
+    virtual void syncMatchHistory(const QString &teamId, const QString &season = {},
+                                  bool deep = false) = 0;
+    virtual void fetchMatches(const QString &teamId, int offset = 0, int limit = 20,
+                              const QString &season = {}) = 0;
     virtual void fetchMatchDetail(const QString &teamId, const QString &matchId) = 0;
-    virtual void fetchTeamSummary(const QString &teamId) = 0;
+    virtual void fetchTeamSummary(const QString &teamId, const QString &season = {}) = 0;
 
 signals:
     void responseReady(IBackendService::Endpoint endpoint, const QVariantMap &payload);

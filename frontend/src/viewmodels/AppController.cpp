@@ -156,6 +156,48 @@ QString AppController::saveTeam(const QVariantMap &team)
     return {};
 }
 
+QString AppController::saveAthleteAccounts(const QString &teamId, const QString &playerId,
+                                           const QVariantMap &payload)
+{
+    if (teamId.trimmed().isEmpty() || playerId.trimmed().isEmpty())
+        return tr("Selecione um atleta válido do time.");
+
+    const QVariantMap primary = payload.value("primary").toMap();
+    const QString pNick = primary.value("nick").toString().trimmed();
+    QString pTag = primary.value("tag").toString().trimmed();
+    pTag.remove('#');
+    if (pNick.isEmpty() || pTag.isEmpty())
+        return tr("Informe o Nick e a Tag da conta principal.");
+
+    QVariantMap cleanPrimary = primary;
+    cleanPrimary["nick"] = pNick;
+    cleanPrimary["tag"] = pTag;
+
+    QVariantList cleanAlts;
+    const QVariantList rawAlts = payload.value("altAccounts").toList();
+    for (const QVariant &v : rawAlts) {
+        QVariantMap a = v.toMap();
+        const QString aNick = a.value("nick").toString().trimmed();
+        QString aTag = a.value("tag").toString().trimmed();
+        aTag.remove('#');
+        if (aNick.isEmpty() && aTag.isEmpty())
+            continue;
+        if (aNick.isEmpty() || aTag.isEmpty())
+            return tr("Cada conta secundária precisa de Nick e Tag completos.");
+        a["nick"] = aNick;
+        a["tag"] = aTag;
+        cleanAlts.append(a);
+    }
+
+    QVariantMap body;
+    body["primary"] = cleanPrimary;
+    body["altAccounts"] = cleanAlts;
+
+    setLoading(true);
+    backend()->saveAthleteAccounts(teamId.trimmed(), playerId.trimmed(), body);
+    return {};
+}
+
 void AppController::deleteTeam(const QString &teamId) { setLoading(true); backend()->deleteTeam(teamId); }
 
 void AppController::setActiveTeam(const QString &teamId)
@@ -223,11 +265,19 @@ void AppController::onResponse(IBackendService::Endpoint ep, const QVariantMap &
         break;
     }
     case E::SaveTeam:   setLoading(false); emit toast(tr("Time salvo.")); refreshTeams(); break;
+    case E::SaveAthleteAccounts:
+        setLoading(false);
+        emit toast(tr("Contas do atleta atualizadas e combinadas."));
+        refreshTeams();
+        break;
     case E::UploadLogo: emit toast(tr("Logo atualizado.")); refreshTeams(); break;
     case E::DeleteTeam: emit toast(tr("Time excluído.")); refreshTeams(); break;
     case E::ActiveTeam: break;
     case E::Logout:     break;
-    case E::SyncHistory: emit toast(tr("Histórico sincronizado.")); break;
+    case E::SyncHistory:
+        emit toast(tr("Histórico sincronizado."));
+        refreshTeams();
+        break;
     default: break;
     }
 }
@@ -254,7 +304,8 @@ void AppController::onFailure(IBackendService::Endpoint ep, const QString &messa
         return;
     }
     if (ep == E::Login || ep == E::Register || ep == E::Me || ep == E::LinkAccount ||
-        ep == E::Teams || ep == E::SaveTeam || ep == E::DeleteTeam || ep == E::ActiveTeam) {
+        ep == E::Teams || ep == E::SaveTeam || ep == E::SaveAthleteAccounts ||
+        ep == E::DeleteTeam || ep == E::ActiveTeam) {
         setLoading(false);
         setError(message);
         if (!message.isEmpty())

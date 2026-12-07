@@ -11,7 +11,9 @@
 // =============================================================================
 #pragma once
 
+#include <QHash>
 #include <QObject>
+#include <QString>
 #include <QVariantMap>
 
 class ILcuBridge : public QObject
@@ -27,6 +29,9 @@ public:
     virtual void start() = 0;                 ///< inicia a detecção do cliente (idempotente)
     virtual void stop() = 0;
     virtual State state() const = 0;
+
+    /// Mapeia championId numérico da Riot (ex.: 266 -> "aatrox") para traduzir a sessão da LCU.
+    virtual void setChampionIdMap(const QHash<int, QString> &idMap) { Q_UNUSED(idMap) }
 
     /// Apenas para mocks/desenvolvimento: simula uma sessão de champ select.
     virtual void simulateChampSelect() {}

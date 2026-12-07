@@ -23,8 +23,9 @@ router = APIRouter(prefix="/me", tags=["Perfil"])
 async def get_profile(
     user: AuthenticatedUser = Depends(get_current_user),
     db: Database = Depends(get_db),
+    riot_client: RiotClient = Depends(get_riot_client),
 ) -> MeResponse:
-    return await auth_service.get_me(db, user_id=user.id)
+    return await auth_service.get_me(db, riot_client=riot_client, user_id=user.id)
 
 
 @router.put("/riot-account", response_model=LinkRiotAccountResponse)

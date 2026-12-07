@@ -72,8 +72,8 @@ frontend/
 │   │   ├── HttpBackendService.{h,cpp}   # [Atual - Etapa 3] Cliente HTTP/HTTPS (QNetworkAccessManager + JWT + refresh; upload na Etapa 4)
 │   │   ├── RoutedBackendService.{h,cpp} # [Atual - Etapa 3] Roteador por endpoint entre HttpBackendService e MockBackendService
 │   │   ├── TokenStore.{h,cpp}           # [Atual - Etapa 3] Armazenamento seguro do refresh token no cofre do SO (Windows Credential Manager)
-│   │   ├── LcuBridge.{h,cpp}            # [Etapa 9] Conexão real HTTPS/WSS somente leitura com LeagueClientUx
-│   │   └── LcuTranslator.{h,cpp}        # [Etapa 9] Função pura de tradução JSON LCU -> modelo do DraftController
+│   │   ├── LcuBridge.{h,cpp}            # [Atual] Conexão real HTTPS somente leitura com LeagueClientUx (lockfile + Champ Select)
+│   │   └── LcuTranslator.{h,cpp}        # [Atual] Função pura de tradução JSON LCU -> modelo do DraftController
 │   └── viewmodels/                      # [Atual] Controllers C++ expostos ao QML (estado + validação UX)
 │       ├── BaseController.h             # Estado base (loading, error)
 │       ├── AppController.{h,cpp}        # Sessão, perfil, times, navegação e status LCU
@@ -105,6 +105,7 @@ frontend/
     │   ├── NeonPopup.qml                ├── TitleBar.qml
     │   └── Toast.qml
     ├── dialogs/                         # [Atual] Modais reutilizáveis
+    │   ├── AthleteAccountsDialog.qml    # [Atual] Cadastro de Conta Principal + Contas Secundárias unificadas por atleta
     │   ├── ChampionPicker.qml
     │   ├── ConfirmDialog.qml
     │   ├── LogViewerDialog.qml          # [Atual] Visualizador in-app de erros, avisos e acesso à pasta de logs
@@ -158,8 +159,8 @@ backend/
 │   │   ├── me.py                 # [Atual - Etapa 2] GET /me, PUT /me/riot-account, PUT /me/active-team
 │   │   ├── teams.py              # [Atual - Etapa 2/4] GET/POST /teams, PUT/DELETE /teams/{id}, POST /teams/{id}/logo
 │   │   ├── matches.py            # [Atual - Etapa 5] POST /teams/{id}/sync, GET /teams/{id}/matches, GET /teams/{id}/matches/{match_id}
-│   │   ├── analysis.py           # [Etapa 6] GET /teams/{id}/analysis, GET /teams/{id}/players/{puuid}
-│   │   ├── draft.py              # [Etapa 7] GET /draft/catalog, POST /teams/{id}/draft/analyze
+│   │   ├── analysis.py           # [Atual - Etapa 6] GET /teams/{id}/analysis, GET /teams/{id}/players/{puuid}/stats (por temporada)
+│   │   ├── draft.py              # [Atual] GET /draft/catalog, POST /teams/{id}/draft/analyze
 │   │   ├── training.py           # [Etapa 10] GET /teams/{id}/training, CRUD /teams/{id}/goals
 │   │   └── config.py             # [Etapa 11] GET /client/config (versão mínima, canal, interruptores remotos)
 │   └── services/                 # Regras de negócio e consultas SQL parametrizadas
@@ -171,9 +172,9 @@ backend/
 │       ├── storage_service.py    # [Atual - Etapa 4] Abstração de armazenamento (pasta local em dev -> S3/R2 em prod)
 │       ├── rate_limit.py         # [Atual - Etapa 4] Limite de envios por usuário (janela deslizante em memória)
 │       ├── lol_static.py         # [Atual - Etapa 5] Catálogo estático de campeões, habilidades, itens, feitiços, runas e filas
-│       ├── match_service.py      # [Atual - Etapa 5] Coleta match-v5 + timeline, cruzamento (2+ juntos), paginação e detalhe
-│       ├── analysis_service.py   # [Etapa 6] Leitura de instantâneos de análise por período e jogador
-│       ├── draft_engine.py       # [Etapa 7] Função pura de classificação de composição, regras e sugestões
+│       ├── match_service.py      # [Atual - Etapa 5] Coleta incremental por temporada (equipe + solo, rate-limit safe), paginação e detalhe
+│       ├── analysis_service.py   # [Atual - Etapa 6] Estatísticas persistidas da temporada (time, membros, campeões com mais derrotas e recordes)
+│       ├── draft_engine.py       # [Atual] Motor real de classificação de composição, counters inimigos e sugestões (Data Dragon + eixos)
 │       └── training_service.py   # [Etapa 10] Diagnósticos, metas sustentadas e evolução
 ├── storage/                      # [Etapa 4] Armazenamento local em dev (ignorado no Git)
 │   └── logos/                    # Arquivos <uuid>.webp servidos em desenvolvimento
@@ -184,8 +185,10 @@ backend/
 │   ├── 004_time_membros_rota.sql        # [Atual] Adiciona coluna rota (Top/Jungle/Mid/ADC/Sup) em time_membros
 │   ├── 005_atletas_elo.sql              # [Atual] Adiciona coluna elo_maior em atletas (league-v4)
 │   ├── 006_match_history_details.sql    # [Atual] Histórico conjunto, detalhes_json (JSONB) e partida_time_membros
-│   ├── 007_analysis_snapshots.sql       # [Etapa 6] Instantâneos de análise por período
-│   └── 008_training.sql          # [Etapa 10] Referências por função/elo, regras de diagnóstico, metas e histórico de progresso
+│   ├── 007_seasons_and_stats.sql        # [Atual - Etapa 6] Temporadas, cursores incrementais e estatísticas persistidas (time e campeões por membro)
+│   ├── 008_athlete_live_identity.sql    # [Atual] Proteção de identidade oficial (nick/tag/ícone ao vivo por PUUID) em atletas
+│   ├── 009_athlete_multi_accounts.sql   # [Atual] Vínculo de múltiplas contas Riot (secundárias -> principal) por atleta
+│   └── 010_training.sql          # [Etapa 10] Referências por função/elo, regras de diagnóstico, metas e histórico de progresso
 ├── scripts/
 │   ├── migrate.py                # [Atual - Etapa 2] Executor idempotente de migrações SQL com tabela schema_migrations
 │   ├── seed_champions.py         # [Atual] Popula/atualiza `campeoes` e `campeao_tags` a partir de data/champs.json e data/eixos.json
@@ -212,7 +215,7 @@ backend/
     ├── test_teams.py             # Integração: CRUD times, time ativo, isolamento entre donos, regras de membros
     ├── test_logos.py             # [Atual - Etapa 4] Upload, validações maliciosas, troca e limpeza
     ├── test_matches.py           # [Atual - Etapa 5] Timeline (ITEM_UNDO, compras, skills 1..18), paginação sem repetição e detalhe
-    ├── test_analysis.py          # [Etapa 6] Banco sintético com cálculos conferidos à mão
+    ├── test_analysis.py          # [Atual - Etapa 6] Estatísticas por temporada, campeões com mais derrotas e rate-limit guard
     ├── test_draft_engine.py      # [Etapa 7] Casos de referência, propriedades e bordas do motor
     └── test_training.py          # [Etapa 10] Métricas, regras, metas sustentadas e coerência
 ```

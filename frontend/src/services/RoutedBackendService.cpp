@@ -17,10 +17,15 @@ RoutedBackendService::RoutedBackendService(IBackendService *realService,
           Endpoint::DeleteTeam,
           Endpoint::ActiveTeam,
           Endpoint::UploadLogo,
+          Endpoint::TeamAnalysis,
+          Endpoint::PlayerStats,
+          Endpoint::DraftCatalog,
+          Endpoint::DraftAnalysis,
           Endpoint::SyncHistory,
           Endpoint::MatchList,
           Endpoint::MatchDetail,
           Endpoint::TeamSummary,
+          Endpoint::SaveAthleteAccounts,
       }
 {
     auto forwardSignals = [this](IBackendService *svc) {
@@ -87,14 +92,21 @@ void RoutedBackendService::setActiveTeam(const QString &teamId)
     targetFor(Endpoint::ActiveTeam)->setActiveTeam(teamId);
 }
 
-void RoutedBackendService::fetchTeamAnalysis(const QString &teamId)
+void RoutedBackendService::saveAthleteAccounts(const QString &teamId, const QString &playerId,
+                                               const QVariantMap &payload)
 {
-    targetFor(Endpoint::TeamAnalysis)->fetchTeamAnalysis(teamId);
+    targetFor(Endpoint::SaveAthleteAccounts)->saveAthleteAccounts(teamId, playerId, payload);
 }
 
-void RoutedBackendService::fetchPlayerStats(const QString &teamId, const QString &playerId)
+void RoutedBackendService::fetchTeamAnalysis(const QString &teamId, const QString &season)
 {
-    targetFor(Endpoint::PlayerStats)->fetchPlayerStats(teamId, playerId);
+    targetFor(Endpoint::TeamAnalysis)->fetchTeamAnalysis(teamId, season);
+}
+
+void RoutedBackendService::fetchPlayerStats(const QString &teamId, const QString &playerId,
+                                            const QString &season)
+{
+    targetFor(Endpoint::PlayerStats)->fetchPlayerStats(teamId, playerId, season);
 }
 
 void RoutedBackendService::fetchDraftCatalog()
@@ -112,14 +124,14 @@ void RoutedBackendService::fetchTraining(const QString &teamId)
     targetFor(Endpoint::Training)->fetchTraining(teamId);
 }
 
-void RoutedBackendService::syncMatchHistory(const QString &teamId)
+void RoutedBackendService::syncMatchHistory(const QString &teamId, const QString &season, bool deep)
 {
-    targetFor(Endpoint::SyncHistory)->syncMatchHistory(teamId);
+    targetFor(Endpoint::SyncHistory)->syncMatchHistory(teamId, season, deep);
 }
 
-void RoutedBackendService::fetchMatches(const QString &teamId, int offset, int limit)
+void RoutedBackendService::fetchMatches(const QString &teamId, int offset, int limit, const QString &season)
 {
-    targetFor(Endpoint::MatchList)->fetchMatches(teamId, offset, limit);
+    targetFor(Endpoint::MatchList)->fetchMatches(teamId, offset, limit, season);
 }
 
 void RoutedBackendService::fetchMatchDetail(const QString &teamId, const QString &matchId)
@@ -127,7 +139,7 @@ void RoutedBackendService::fetchMatchDetail(const QString &teamId, const QString
     targetFor(Endpoint::MatchDetail)->fetchMatchDetail(teamId, matchId);
 }
 
-void RoutedBackendService::fetchTeamSummary(const QString &teamId)
+void RoutedBackendService::fetchTeamSummary(const QString &teamId, const QString &season)
 {
-    targetFor(Endpoint::TeamSummary)->fetchTeamSummary(teamId);
+    targetFor(Endpoint::TeamSummary)->fetchTeamSummary(teamId, season);
 }

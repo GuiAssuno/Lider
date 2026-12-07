@@ -17,6 +17,7 @@ from app.deps import (
 )
 from app.errors import AppError
 from app.schemas import (
+    AthleteAccountsSaveRequest,
     DeleteTeamResponse,
     LogoUploadResponse,
     TeamResponse,
@@ -38,8 +39,9 @@ async def list_teams(
     user: AuthenticatedUser = Depends(get_current_user),
     db: Database = Depends(get_db),
     storage: LocalLogoStorage = Depends(get_logo_storage),
+    riot_client: RiotClient = Depends(get_riot_client),
 ) -> TeamsListResponse:
-    return await team_service.list_teams(db, storage, user_id=user.id)
+    return await team_service.list_teams(db, storage, riot_client=riot_client, user_id=user.id)
 
 
 @router.post("", response_model=TeamResponse, status_code=status.HTTP_201_CREATED)
@@ -90,6 +92,27 @@ async def delete_team(
         storage,
         user_id=user.id,
         raw_team_id=team_id,
+    )
+
+
+@router.put("/{team_id}/players/{player_id}/accounts")
+async def update_athlete_accounts(
+    team_id: str,
+    player_id: str,
+    body: AthleteAccountsSaveRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: Database = Depends(get_db),
+    riot_client: RiotClient = Depends(get_riot_client),
+    storage: LocalLogoStorage = Depends(get_logo_storage),
+) -> dict[str, object]:
+    return await team_service.save_athlete_accounts(
+        db,
+        riot_client,
+        storage,
+        user_id=user.id,
+        raw_team_id=team_id,
+        current_player_id=player_id,
+        payload=body,
     )
 
 

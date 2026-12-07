@@ -17,13 +17,21 @@ Item {
         for (var i = 0; i < teamMembers.length; i++) {
             var tm = teamMembers[i]
             var rank = tm.rank || ""
-            if (rank === "") {
-                for (var j = 0; j < analysisMembers.length; j++) {
-                    var am = analysisMembers[j]
-                    if (am.id === tm.id || (am.nick && am.nick.toLowerCase() === (tm.nick || "").toLowerCase())) {
-                        if (am.rank) rank = am.rank
-                        break
+            var iconUrl = tm.iconUrl || ""
+            var altAccs = tm.altAccounts || []
+            var wr = -1
+            var gms = 0
+            for (var j = 0; j < analysisMembers.length; j++) {
+                var am = analysisMembers[j]
+                if (am.id === tm.id || (am.nick && am.nick.toLowerCase() === (tm.nick || "").toLowerCase())) {
+                    if (rank === "" && am.rank) rank = am.rank
+                    if (iconUrl === "" && am.iconUrl) iconUrl = am.iconUrl
+                    if (altAccs.length === 0 && am.altAccounts) altAccs = am.altAccounts
+                    if (am.games !== undefined && Number(am.games) > 0) {
+                        gms = Number(am.games)
+                        wr = Number(am.winRate || 0)
                     }
+                    break
                 }
             }
             out.push({
@@ -31,7 +39,11 @@ Item {
                 nick: tm.nick || "?",
                 tag: tm.tag || "",
                 role: tm.role || defaultRoles[i % defaultRoles.length],
-                rank: rank !== "" ? rank : "Sem elo"
+                rank: rank !== "" ? rank : "Sem elo",
+                iconUrl: iconUrl,
+                altAccounts: altAccs,
+                games: gms,
+                winRate: wr
             })
         }
         return out
@@ -81,8 +93,55 @@ Item {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 Layout.fillHeight: true
-                spacing: 14
-                NeonTabBar { model: ["Geral", "Estatísticas", "Recordes"]; currentIndex: root.tab; onActivated: i => root.tab = i }
+                spacing: 10
+
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    NeonTabBar {
+                        model: ["Geral", "Estatísticas", "Recordes"]
+                        currentIndex: root.tab
+                        onActivated: i => root.tab = i
+                    }
+
+                    Row {
+                        spacing: 8
+
+                        NeonComboBox {
+                            width: 168
+                            implicitHeight: 34
+                            font.pixelSize: Theme.fontSm
+                            model: Analysis.seasonOptions
+                            currentIndex: Analysis.seasonIndex
+                            onActivated: idx => Analysis.selectSeasonIndex(idx)
+                        }
+
+                        NeonButton {
+                            compact: true
+                            anchors.verticalCenter: parent.verticalCenter
+                            variant: Matches.collectingSeason ? "danger" : "ghost"
+                            glyph: Icons.glyph("refresh")
+                            text: Matches.collectingSeason ? "Pausar coleta" : "Coletar temporada"
+                            onClicked: {
+                                if (Matches.collectingSeason)
+                                    Matches.stopSeasonCollection()
+                                else
+                                    Matches.startSeasonCollection()
+                            }
+                        }
+                    }
+                }
+
+                Text {
+                    visible: Matches.syncStatus !== ""
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    text: Matches.syncStatus
+                    color: Matches.collectingSeason ? Theme.gold : Theme.textDim
+                    font.pixelSize: Theme.fontXs
+                }
+
                 Loader {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
@@ -130,13 +189,21 @@ Item {
                             anchors.fill: parent
                             anchors.margins: 7
                             spacing: 9
-                            Avatar { size: 34; text: mrow.modelData.nick; ring: Theme.accent }
+                            Avatar { size: 34; text: mrow.modelData.nick; source: mrow.modelData.iconUrl || ""; ring: Theme.accent }
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
                                 spacing: 0
                                 Text { text: mrow.modelData.nick; color: Theme.text; font.pixelSize: Theme.fontMd; font.bold: true; elide: Text.ElideRight; Layout.fillWidth: true }
-                                Text { text: mrow.modelData.role + " · " + mrow.modelData.rank; color: Theme.textDim; font.pixelSize: Theme.fontXs; elide: Text.ElideRight; Layout.fillWidth: true }
+                                Text {
+                                    text: mrow.modelData.role + " · " + mrow.modelData.rank
+                                          + (mrow.modelData.games > 0 ? (" · " + mrow.modelData.winRate.toFixed(0) + "% WR") : "")
+                                          + ((mrow.modelData.altAccounts || []).length > 0 ? (" · +" + mrow.modelData.altAccounts.length) : "")
+                                    color: Theme.textDim
+                                    font.pixelSize: Theme.fontXs
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
                             }
                         }
                         MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Analysis.openPlayer(mrow.modelData.id) }

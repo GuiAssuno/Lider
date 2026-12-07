@@ -62,6 +62,8 @@ public:
     Q_INVOKABLE void refreshTeams();
     /// Valida e salva. Retorna "" se OK, ou a mensagem de erro (RF-L08/L09, RNF-L02).
     Q_INVOKABLE QString saveTeam(const QVariantMap &team);
+    Q_INVOKABLE QString saveAthleteAccounts(const QString &teamId, const QString &playerId,
+                                            const QVariantMap &payload);
     Q_INVOKABLE void deleteTeam(const QString &teamId);
     Q_INVOKABLE void setActiveTeam(const QString &teamId);
     /// Valida arquivo de logo: PNG/JPG/WebP e até 2 MB. Retorna "" se OK.

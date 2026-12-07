@@ -18,7 +18,6 @@ MockBackendService::MockBackendService(QObject *parent) : IBackendService(parent
     const QVariantMap t = loadJson(":/mock/teams.json");
     m_teams = t.value("teams").toList();
     m_activeTeamId = t.value("activeTeamId").toString();
-    m_catalog = loadJson(":/mock/draft.json");
 }
 
 QVariantMap MockBackendService::loadJson(const QString &resource)
@@ -152,35 +151,131 @@ void MockBackendService::setActiveTeam(const QString &teamId)
     reply(Endpoint::ActiveTeam, {{"activeTeamId", m_activeTeamId}}, 80);
 }
 
-// -------------------------------------------------------------- Análise -----
-void MockBackendService::fetchTeamAnalysis(const QString &teamId)
+void MockBackendService::saveAthleteAccounts(const QString &teamId, const QString &playerId,
+                                             const QVariantMap &payload)
 {
-    Q_UNUSED(teamId) // mock: mesmo conjunto de dados para qualquer time
-    reply(Endpoint::TeamAnalysis, loadJson(":/mock/analysis.json"), 500);
+    const QVariantMap primary = payload.value("primary").toMap();
+    const QVariantList altsIn = payload.value("altAccounts").toList();
+    QVariantMap updatedTeam;
+    QString newPlayerId = playerId;
+
+    for (int i = 0; i < m_teams.size(); ++i) {
+        QVariantMap t = m_teams[i].toMap();
+        if (t.value("id").toString() != teamId)
+            continue;
+        QVariantList members = t.value("members").toList();
+        for (int j = 0; j < members.size(); ++j) {
+            QVariantMap m = members[j].toMap();
+            if (m.value("id").toString() != playerId)
+                continue;
+            if (!primary.value("id").toString().isEmpty())
+                newPlayerId = primary.value("id").toString();
+            m["id"] = newPlayerId;
+            m["nick"] = primary.value("nick").toString().trimmed();
+            m["tag"] = primary.value("tag").toString().trimmed();
+            QVariantList normAlts;
+            for (int k = 0; k < altsIn.size(); ++k) {
+                QVariantMap a = altsIn[k].toMap();
+                if (a.value("id").toString().isEmpty())
+                    a["id"] = QString("%1_alt%2").arg(newPlayerId).arg(k + 1);
+                if (a.value("rank").toString().isEmpty())
+                    a["rank"] = QStringLiteral("Sem elo");
+                normAlts.append(a);
+            }
+            m["altAccounts"] = normAlts;
+            members[j] = m;
+            break;
+        }
+        t["members"] = members;
+        m_teams[i] = t;
+        updatedTeam = t;
+        break;
+    }
+    reply(Endpoint::SaveAthleteAccounts, {{"team", updatedTeam}, {"playerId", newPlayerId}}, 220);
 }
 
-void MockBackendService::fetchPlayerStats(const QString &teamId, const QString &playerId)
+// -------------------------------------------------------------- Análise -----
+void MockBackendService::fetchTeamAnalysis(const QString &teamId, const QString &season)
+{
+    Q_UNUSED(teamId)
+    QVariantMap data = loadJson(":/mock/analysis.json");
+    const QString sKey = season.trimmed().isEmpty() ? QStringLiteral("2026") : season.trimmed();
+    data["season"] = sKey;
+    data["seasonLabel"] = sKey == QStringLiteral("all") ? QStringLiteral("Todas as temporadas")
+                                                        : (QStringLiteral("Temporada ") + sKey);
+    data["availableSeasons"] = QStringList{QStringLiteral("2026"), QStringLiteral("2025")};
+    data["totalTeamMatches"] = 26;
+    data["totalSoloMatches"] = 48;
+
+    QVariantMap stats = data.value("stats").toMap();
+    QVariantList memberLosses;
+    const QVariantList members = data.value("members").toList();
+    for (int i = 0; i < members.size(); ++i) {
+        const QVariantMap m = members.at(i).toMap();
+        QVariantList worst = {
+            QVariantMap{{"champion", "Fiora"}, {"championKey", "Fiora"}, {"championName", "Fiora"},
+                        {"games", 12}, {"wins", 3}, {"losses", 9}, {"winRate", 25.0}, {"kda", 1.8}},
+            QVariantMap{{"champion", "Gwen"}, {"championKey", "Gwen"}, {"championName", "Gwen"},
+                        {"games", 8}, {"wins", 3}, {"losses", 5}, {"winRate", 37.5}, {"kda", 2.1}},
+        };
+        memberLosses.append(QVariantMap{
+            {"id", m.value("id")},
+            {"nick", m.value("nick")},
+            {"role", m.value("role")},
+            {"rank", m.value("rank")},
+            {"games", 34},
+            {"losses", 14},
+            {"winRate", m.value("winRate")},
+            {"worstOverall", worst},
+            {"worstInTeam", worst},
+        });
+    }
+    stats["memberChampionLosses"] = memberLosses;
+    data["stats"] = stats;
+    reply(Endpoint::TeamAnalysis, data, 350);
+}
+
+void MockBackendService::fetchPlayerStats(const QString &teamId, const QString &playerId,
+                                          const QString &season)
 {
     Q_UNUSED(teamId)
     const QVariantMap all = loadJson(":/mock/players.json");
     QVariantMap p = all.value(playerId).toMap();
-    // Quando o jogador vem do backend real (PUUID), usa um perfil mock determinístico
-    // para a tela individual continuar funcionando até a Etapa 6.
     if (p.isEmpty() && !all.isEmpty()) {
         const QStringList keys = all.keys();
         p = all.value(keys.at(qHash(playerId) % keys.size())).toMap();
     }
     p["id"] = playerId;
-    reply(Endpoint::PlayerStats, p, 250);
+    p["season"] = season.trimmed().isEmpty() ? QStringLiteral("2026") : season.trimmed();
+    p["games"] = 42;
+    p["wins"] = 26;
+    p["losses"] = 16;
+    p["winRate"] = 61.9;
+    QVariantList mostLost = {
+        QVariantMap{{"champion", "Fiora"}, {"championKey", "Fiora"}, {"championName", "Fiora"},
+                    {"games", 14}, {"wins", 4}, {"losses", 10}, {"winRate", 28.6}, {"kda", 1.9}},
+        QVariantMap{{"champion", "Gwen"}, {"championKey", "Gwen"}, {"championName", "Gwen"},
+                    {"games", 7}, {"wins", 3}, {"losses", 4}, {"winRate", 42.9}, {"kda", 2.3}},
+    };
+    p["mostLostChampions"] = mostLost;
+    reply(Endpoint::PlayerStats, p, 220);
 }
 
 // ---------------------------------------------------------------- Draft -----
-void MockBackendService::fetchDraftCatalog() { reply(Endpoint::DraftCatalog, m_catalog, 150); }
+void MockBackendService::fetchDraftCatalog()
+{
+    fail(Endpoint::DraftCatalog,
+         tr("Draft offline indisponível: conecte o launcher à API (LIDER_API_URL) para usar o catálogo real."),
+         120);
+}
 
 void MockBackendService::analyzeDraft(const QString &teamId, const QVariantMap &draft)
 {
     Q_UNUSED(teamId)
-    reply(Endpoint::DraftAnalysis, computeDraftAnalysis(draft), 40); // RNF-D01: bem < 1 s
+    Q_UNUSED(draft)
+    fail(Endpoint::DraftAnalysis,
+         tr("Análise de draft requer conexão com a API real (LIDER_API_URL)."),
+         80);
 }
 
 QVariantMap MockBackendService::computeDraftAnalysis(const QVariantMap &draft) const
@@ -283,14 +378,25 @@ void MockBackendService::fetchTraining(const QString &teamId)
     reply(Endpoint::Training, loadJson(":/mock/training.json"), 400);
 }
 
-void MockBackendService::syncMatchHistory(const QString &teamId)
+void MockBackendService::syncMatchHistory(const QString &teamId, const QString &season, bool deep)
 {
-    reply(Endpoint::SyncHistory, {{"teamId", teamId}, {"syncedNew", 0}, {"totalMatches", 26}}, 350);
+    Q_UNUSED(deep)
+    reply(Endpoint::SyncHistory,
+          {{"teamId", teamId},
+           {"season", season.isEmpty() ? QStringLiteral("2026") : season},
+           {"syncedNew", 0},
+           {"syncedSoloNew", 0},
+           {"totalMatches", 26},
+           {"totalSoloMatches", 48},
+           {"hasMoreSeasonHistory", false},
+           {"rateLimited", false}},
+          350);
 }
 
-void MockBackendService::fetchMatches(const QString &teamId, int offset, int limit)
+void MockBackendService::fetchMatches(const QString &teamId, int offset, int limit, const QString &season)
 {
     Q_UNUSED(teamId)
+    Q_UNUSED(season)
     const int total = 26;
     const int safeOffset = qMax(0, offset);
     const int safeLimit = qBound(1, limit, 20);
@@ -481,8 +587,9 @@ void MockBackendService::fetchMatchDetail(const QString &teamId, const QString &
     reply(Endpoint::MatchDetail, detail, 160);
 }
 
-void MockBackendService::fetchTeamSummary(const QString &teamId)
+void MockBackendService::fetchTeamSummary(const QString &teamId, const QString &season)
 {
+    Q_UNUSED(season)
     const QVariantMap analysis = loadJson(":/mock/analysis.json");
     const QVariantMap gen = analysis.value("general").toMap();
     QVariantList recent;

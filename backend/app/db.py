@@ -53,6 +53,10 @@ class Database:
         async with self.pool.acquire() as conn:
             return await conn.execute(query, *args)
 
+    async def executemany(self, query: str, args: Any) -> None:
+        async with self.pool.acquire() as conn:
+            await conn.executemany(query, args)
+
     @asynccontextmanager
     async def transaction(self) -> AsyncIterator[asyncpg.Connection]:
         async with self.pool.acquire() as conn:

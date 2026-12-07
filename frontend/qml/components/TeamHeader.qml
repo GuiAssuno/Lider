@@ -38,18 +38,21 @@ Rectangle {
         }
 
         ColumnLayout {
+            id: titleCol
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             spacing: 2
 
-            RowLayout {
+            Row {
                 id: nameRow
                 Layout.fillWidth: true
-                Layout.minimumWidth: 0
+                height: Math.max(nameTxt.implicitHeight, 22)
                 spacing: 8
 
                 Text {
-                    Layout.maximumWidth: Math.max(40, nameRow.width - (tagPill.visible ? tagPill.implicitWidth + 8 : 0))
+                    id: nameTxt
+                    width: Math.min(implicitWidth, Math.max(40, nameRow.width - (tagPill.visible ? tagPill.width + 8 : 0)))
+                    anchors.verticalCenter: parent.verticalCenter
                     elide: Text.ElideRight
                     text: App.activeTeam.name || "—"
                     color: Theme.text
@@ -58,9 +61,10 @@ Rectangle {
                 }
                 Rectangle {
                     id: tagPill
+                    anchors.verticalCenter: parent.verticalCenter
                     visible: (App.activeTeam.tag || "") !== ""
-                    implicitWidth: tagTxt.implicitWidth + 14
-                    implicitHeight: 20
+                    width: tagTxt.implicitWidth + 14
+                    height: 20
                     radius: 10
                     color: Theme.alpha(Theme.accent, 0.25)
                     border.width: 1
@@ -74,7 +78,6 @@ Rectangle {
                         font.bold: true
                     }
                 }
-                Item { Layout.fillWidth: true }
             }
 
             Text {

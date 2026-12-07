@@ -196,6 +196,46 @@ _ROLE_MAP: dict[str, str] = {
 }
 
 
+class AltAccountIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    id: str | None = None
+    nick: str
+    tag: str
+
+    @field_validator("nick")
+    @classmethod
+    def validate_nick(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned or len(cleaned) > 64:
+            raise ValueError("Informe o Nick de todas as contas vinculadas.")
+        return cleaned
+
+    @field_validator("tag")
+    @classmethod
+    def validate_tag(cls, value: str) -> str:
+        cleaned = value.strip().lstrip("#")
+        if not cleaned or len(cleaned) > 16:
+            raise ValueError("Informe a Tag de todas as contas vinculadas.")
+        return cleaned
+
+
+class AltAccountOut(BaseModel):
+    id: str
+    nick: str
+    tag: str
+    rank: str = ""
+    iconUrl: str = ""
+    level: int = 1
+
+
+class AthleteAccountsSaveRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    primary: AltAccountIn
+    altAccounts: list[AltAccountIn] = Field(default_factory=list)
+
+
 class TeamMemberIn(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -203,6 +243,7 @@ class TeamMemberIn(BaseModel):
     nick: str
     tag: str
     role: str = ""
+    altAccounts: list[AltAccountIn] | None = None
 
     @field_validator("nick")
     @classmethod
@@ -237,6 +278,9 @@ class TeamMemberOut(BaseModel):
     tag: str
     role: str = ""
     rank: str = ""
+    iconUrl: str = ""
+    level: int = 1
+    altAccounts: list[AltAccountOut] = Field(default_factory=list)
 
 
 class TeamSaveRequest(BaseModel):

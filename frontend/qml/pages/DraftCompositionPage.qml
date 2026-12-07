@@ -17,6 +17,7 @@ Item {
 
     function mmss(s) { return "00:" + (s < 10 ? "0" : "") + s }
     function champName(id) { var c = Draft.champion(id); return c.name || "" }
+    function champIcon(id) { var c = Draft.champion(id); return c.iconUrl || "" }
 
     // Slot reutilizável (ban ou pick)
     component Slot: ChampionIcon {
@@ -28,6 +29,7 @@ Item {
         readonly property string cid: root.d[side][kind][slotIndex] || ""
         championId: cid
         name: root.champName(cid)
+        source: root.champIcon(cid)
         banned: kind === "bans" && cid !== ""
         MouseArea {
             anchors.fill: parent
@@ -178,7 +180,13 @@ Item {
                             Column {
                                 anchors.centerIn: parent
                                 spacing: 4
-                                ChampionIcon { anchors.horizontalCenter: parent.horizontalCenter; size: 56; championId: tile.modelData.id; name: tile.modelData.name }
+                                ChampionIcon {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    size: 56
+                                    championId: tile.modelData.id
+                                    name: tile.modelData.name
+                                    source: tile.modelData.iconUrl || root.champIcon(tile.modelData.id)
+                                }
                                 Text { anchors.horizontalCenter: parent.horizontalCenter; text: tile.modelData.name; color: Theme.text; font.pixelSize: Theme.fontSm; font.bold: true }
                                 Text { anchors.horizontalCenter: parent.horizontalCenter; text: tile.modelData.winRate.toFixed(1) + "%"; color: Theme.text; font.pixelSize: Theme.fontLg; font.bold: true }
                                 Text { anchors.horizontalCenter: parent.horizontalCenter; text: "▲ +" + tile.modelData.delta.toFixed(1) + "%"; color: Theme.green; font.pixelSize: Theme.fontXs }

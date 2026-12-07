@@ -24,7 +24,19 @@ DraftController::DraftController(IBackendService *backend, ILcuBridge *lcu, QObj
             [this](IBackendService::Endpoint ep, const QVariantMap &p) {
         if (ep == IBackendService::Endpoint::DraftCatalog) {
             m_catalog = p; m_byId.clear();
-            for (const QVariant &v : p.value("champions").toList()) m_byId.insert(v.toMap().value("id").toString(), v.toMap());
+            QHash<int, QString> numericMap;
+            for (const QVariant &v : p.value("champions").toList()) {
+                const QVariantMap c = v.toMap();
+                const QString cid = c.value("id").toString();
+                m_byId.insert(cid, c);
+                const int numId = c.value("numericId").toInt();
+                if (numId > 0 && !cid.isEmpty()) {
+                    numericMap.insert(numId, cid);
+                    m_byId.insert(QString::number(numId), c);
+                }
+            }
+            if (m_lcu && !numericMap.isEmpty())
+                m_lcu->setChampionIdMap(numericMap);
             setLoading(false); emit catalogChanged();
             scheduleAnalysis();
         } else if (ep == IBackendService::Endpoint::DraftAnalysis) {
@@ -40,10 +52,16 @@ DraftController::DraftController(IBackendService *backend, ILcuBridge *lcu, QObj
 
     // Sessão vinda do cliente do LoL (ou do mock).
     connect(lcu, &ILcuBridge::champSelectUpdated, this, [this](const QVariantMap &s) {
+        if (m_catalog.isEmpty()) ensureLoaded();
         if (m_mode == "live" || m_simulating) applySession(s);
     });
     connect(lcu, &ILcuBridge::stateChanged, this, [this](ILcuBridge::State st) {
-        if (st == ILcuBridge::State::InGame || st == ILcuBridge::State::Connected) { m_tick.stop(); setSimulating(false); }
+        if (st == ILcuBridge::State::ChampSelect) {
+            ensureLoaded();
+        } else if (st == ILcuBridge::State::InGame || st == ILcuBridge::State::Connected) {
+            m_tick.stop();
+            setSimulating(false);
+        }
     });
 }
 

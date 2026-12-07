@@ -12,8 +12,8 @@
 #include <QUrl>
 
 namespace {
-constexpr int kDefaultTimeoutMs = 10000;
-constexpr int kUploadTimeoutMs = 60000;   // envio de arquivo é mais lento
+constexpr int kDefaultTimeoutMs = 15000;
+constexpr int kUploadTimeoutMs = 90000;   // upload de arquivo ou lote de sincronização da temporada
 
 QString normalizeBaseUrl(QString url)
 {
@@ -164,30 +164,45 @@ void HttpBackendService::setActiveTeam(const QString &teamId)
                  QJsonObject{{"teamId", teamId}}, true, true, false});
 }
 
-// ----------------------------------------- Endpoints ainda nao migrados ------
-void HttpBackendService::fetchTeamAnalysis(const QString &teamId)
+void HttpBackendService::saveAthleteAccounts(const QString &teamId, const QString &playerId,
+                                             const QVariantMap &payload)
 {
-    Q_UNUSED(teamId)
-    emit requestFailed(Endpoint::TeamAnalysis, tr("Análise ainda não disponível neste servidor."));
+    const QString path = QStringLiteral("/teams/%1/players/%2/accounts")
+                             .arg(encodedPathSegment(teamId), encodedPathSegment(playerId));
+    sendRequest({Endpoint::SaveAthleteAccounts, "PUT", path,
+                 QJsonObject::fromVariantMap(payload), true, true, false});
 }
 
-void HttpBackendService::fetchPlayerStats(const QString &teamId, const QString &playerId)
+// ----------------------------------------- Analise e Estatisticas Reais ------
+void HttpBackendService::fetchTeamAnalysis(const QString &teamId, const QString &season)
 {
-    Q_UNUSED(teamId)
-    Q_UNUSED(playerId)
-    emit requestFailed(Endpoint::PlayerStats, tr("Estatísticas de jogador ainda não disponíveis neste servidor."));
+    QString path = QStringLiteral("/teams/%1/analysis").arg(encodedPathSegment(teamId));
+    if (!season.trimmed().isEmpty())
+        path += QStringLiteral("?season=") + encodedPathSegment(season);
+    sendRequest({Endpoint::TeamAnalysis, "GET", path, {}, false, true, false});
+}
+
+void HttpBackendService::fetchPlayerStats(const QString &teamId, const QString &playerId,
+                                          const QString &season)
+{
+    QString path = QStringLiteral("/teams/%1/players/%2/stats")
+                       .arg(encodedPathSegment(teamId), encodedPathSegment(playerId));
+    if (!season.trimmed().isEmpty())
+        path += QStringLiteral("?season=") + encodedPathSegment(season);
+    sendRequest({Endpoint::PlayerStats, "GET", path, {}, false, true, false});
 }
 
 void HttpBackendService::fetchDraftCatalog()
 {
-    emit requestFailed(Endpoint::DraftCatalog, tr("Catálogo do draft ainda não disponível neste servidor."));
+    sendRequest({Endpoint::DraftCatalog, "GET", QStringLiteral("/draft/catalog"), {}, false, true, false});
 }
 
 void HttpBackendService::analyzeDraft(const QString &teamId, const QVariantMap &draft)
 {
-    Q_UNUSED(teamId)
-    Q_UNUSED(draft)
-    emit requestFailed(Endpoint::DraftAnalysis, tr("Motor de draft ainda não disponível neste servidor."));
+    const QString tid = teamId.trimmed().isEmpty() ? QStringLiteral("0") : encodedPathSegment(teamId);
+    const QString path = QStringLiteral("/teams/%1/draft/analyze").arg(tid);
+    sendRequest({Endpoint::DraftAnalysis, "POST", path,
+                 QJsonObject::fromVariantMap(draft), true, true, false});
 }
 
 void HttpBackendService::fetchTraining(const QString &teamId)
@@ -196,19 +211,23 @@ void HttpBackendService::fetchTraining(const QString &teamId)
     emit requestFailed(Endpoint::Training, tr("Treino ainda não disponível neste servidor."));
 }
 
-void HttpBackendService::syncMatchHistory(const QString &teamId)
+void HttpBackendService::syncMatchHistory(const QString &teamId, const QString &season, bool deep)
 {
-    sendRequest({Endpoint::SyncHistory, "POST",
-                 QStringLiteral("/teams/") + encodedPathSegment(teamId) + QStringLiteral("/sync"),
-                 {}, false, true, false});
+    QString path = QStringLiteral("/teams/%1/sync?deep=%2")
+                       .arg(encodedPathSegment(teamId), deep ? QStringLiteral("true") : QStringLiteral("false"));
+    if (!season.trimmed().isEmpty())
+        path += QStringLiteral("&season=") + encodedPathSegment(season);
+    sendRequest({Endpoint::SyncHistory, "POST", path, {}, false, true, false});
 }
 
-void HttpBackendService::fetchMatches(const QString &teamId, int offset, int limit)
+void HttpBackendService::fetchMatches(const QString &teamId, int offset, int limit, const QString &season)
 {
-    const QString path = QStringLiteral("/teams/%1/matches?limit=%2&offset=%3")
-                             .arg(encodedPathSegment(teamId))
-                             .arg(qBound(1, limit, 20))
-                             .arg(qMax(0, offset));
+    QString path = QStringLiteral("/teams/%1/matches?limit=%2&offset=%3")
+                       .arg(encodedPathSegment(teamId))
+                       .arg(qBound(1, limit, 20))
+                       .arg(qMax(0, offset));
+    if (!season.trimmed().isEmpty())
+        path += QStringLiteral("&season=") + encodedPathSegment(season);
     sendRequest({Endpoint::MatchList, "GET", path, {}, false, true, false});
 }
 
@@ -219,9 +238,11 @@ void HttpBackendService::fetchMatchDetail(const QString &teamId, const QString &
     sendRequest({Endpoint::MatchDetail, "GET", path, {}, false, true, false});
 }
 
-void HttpBackendService::fetchTeamSummary(const QString &teamId)
+void HttpBackendService::fetchTeamSummary(const QString &teamId, const QString &season)
 {
-    const QString path = QStringLiteral("/teams/%1/summary").arg(encodedPathSegment(teamId));
+    QString path = QStringLiteral("/teams/%1/summary").arg(encodedPathSegment(teamId));
+    if (!season.trimmed().isEmpty())
+        path += QStringLiteral("?season=") + encodedPathSegment(season);
     sendRequest({Endpoint::TeamSummary, "GET", path, {}, false, true, false});
 }
 
@@ -269,6 +290,9 @@ void HttpBackendService::sendRequest(const PendingRequest &req)
         if (req.hasBody) {
             netReq.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
             payload = QJsonDocument(req.body).toJson(QJsonDocument::Compact);
+        } else if (req.verb == "POST" || req.verb == "PUT" || req.verb == "PATCH") {
+            netReq.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+            payload = QByteArrayLiteral("{}");
         }
         reply = m_net.sendCustomRequest(netReq, req.verb, payload);
     }

@@ -8,7 +8,7 @@ import Lider.Core
 
 NeonPopup {
     id: root
-    dialogWidth: 640
+    dialogWidth: 710
     property string teamId: ""
     property string logoPath: ""
     property string errorText: ""
@@ -16,12 +16,17 @@ NeonPopup {
 
     ListModel { id: members }
 
+    function _parseAlts(jsonStr) {
+        if (!jsonStr || jsonStr === "") return []
+        try { return JSON.parse(jsonStr) || [] } catch (e) { return [] }
+    }
+
     function openNew() {
         teamId = ""; title = "Novo time"; errorText = ""; logoPath = ""
         name.text = ""; tag.text = ""
         members.clear()
-        members.append({ id: "", nick: "", tag: "", role: roles[0] })
-        members.append({ id: "", nick: "", tag: "", role: roles[1] })
+        members.append({ memberId: "", nick: "", tag: "", role: roles[0], iconUrl: "", altAccountsJson: "[]" })
+        members.append({ memberId: "", nick: "", tag: "", role: roles[1], iconUrl: "", altAccountsJson: "[]" })
         open()
     }
     function openEdit(team) {
@@ -31,7 +36,14 @@ NeonPopup {
         for (var i = 0; i < team.members.length; i++) {
             var m = team.members[i]
             var r = (m.role && roles.indexOf(m.role) >= 0) ? m.role : roles[i % roles.length]
-            members.append({ id: m.id || "", nick: m.nick, tag: m.tag || "", role: r })
+            members.append({
+                memberId: m.id || "",
+                nick: m.nick || "",
+                tag: m.tag || "",
+                role: r,
+                iconUrl: m.iconUrl || "",
+                altAccountsJson: JSON.stringify(m.altAccounts || [])
+            })
         }
         open()
     }
@@ -39,8 +51,15 @@ NeonPopup {
         var list = []
         for (var i = 0; i < members.count; i++) {
             var m = members.get(i)
-            if (m.nick.trim() !== "")
-                list.push({ id: m.id, nick: m.nick.trim(), tag: m.tag.trim(), role: m.role || roles[i % roles.length] })
+            if (m.nick.trim() !== "") {
+                list.push({
+                    id: m.memberId || "",
+                    nick: m.nick.trim(),
+                    tag: m.tag.trim(),
+                    role: m.role || roles[i % roles.length],
+                    altAccounts: root._parseAlts(m.altAccountsJson)
+                })
+            }
         }
         return { id: teamId, name: name.text.trim(), tag: tag.text.trim().toUpperCase(), logoPath: logoPath, members: list }
     }
@@ -81,43 +100,116 @@ NeonPopup {
             text: "Adicionar"
             glyph: Icons.glyph("add")
             variant: "ghost"
-            onClicked: members.append({ id: "", nick: "", tag: "", role: root.roles[members.count % root.roles.length] })
+            onClicked: members.append({
+                memberId: "",
+                nick: "",
+                tag: "",
+                role: root.roles[members.count % root.roles.length],
+                iconUrl: "",
+                altAccountsJson: "[]"
+            })
         }
     }
     // Lista rolável: sem limite máximo de jogadores (RF-L09)
     ListView {
         id: list
         Layout.fillWidth: true
-        Layout.preferredHeight: Math.min(contentHeight, 240)
+        Layout.preferredHeight: Math.min(contentHeight, 250)
         clip: true
         spacing: 8
         model: members
         delegate: RowLayout {
             id: mrow
             required property int index
+            required property string memberId
             required property string nick
             required property string tag
             required property string role
+            required property string iconUrl
+            required property string altAccountsJson
+            readonly property var parsedAlts: root._parseAlts(mrow.altAccountsJson)
             width: list.width
             spacing: 8
-            NeonTextField { Layout.fillWidth: true; placeholder: "Nick"; text: mrow.nick; onTextChanged: members.setProperty(mrow.index, "nick", text) }
-            NeonTextField { Layout.preferredWidth: 100; placeholder: "Tag"; text: mrow.tag; onTextChanged: members.setProperty(mrow.index, "tag", text) }
+            Avatar { size: 32; text: mrow.nick || "?"; source: mrow.iconUrl || ""; ring: Theme.accent }
+            NeonTextField {
+                Layout.fillWidth: true
+                placeholder: "Nick principal"
+                text: mrow.nick
+                onTextChanged: {
+                    if (text !== mrow.nick) {
+                        members.setProperty(mrow.index, "nick", text)
+                        members.setProperty(mrow.index, "memberId", "")
+                        members.setProperty(mrow.index, "iconUrl", "")
+                    }
+                }
+            }
+            NeonTextField {
+                Layout.preferredWidth: 92
+                placeholder: "Tag"
+                text: mrow.tag
+                onTextChanged: {
+                    if (text !== mrow.tag) {
+                        members.setProperty(mrow.index, "tag", text)
+                        members.setProperty(mrow.index, "memberId", "")
+                        members.setProperty(mrow.index, "iconUrl", "")
+                    }
+                }
+            }
             NeonComboBox {
-                Layout.preferredWidth: 112
+                Layout.preferredWidth: 104
                 model: root.roles
                 currentIndex: Math.max(0, root.roles.indexOf(mrow.role))
                 onActivated: i => members.setProperty(mrow.index, "role", root.roles[i])
             }
-            Text {
-                text: Icons.glyph("close"); color: members.count > 2 ? Theme.red : Theme.textMuted; font.pixelSize: 18
+            NeonButton {
+                compact: true
+                variant: "ghost"
+                glyph: Icons.glyph("user")
+                text: mrow.parsedAlts.length > 0 ? ("Contas (+" + mrow.parsedAlts.length + ")") : "Contas"
+                onClicked: {
+                    var idx = mrow.index
+                    accountsDialog.openDraft({
+                        id: mrow.memberId,
+                        nick: mrow.nick,
+                        tag: mrow.tag,
+                        role: mrow.role,
+                        iconUrl: mrow.iconUrl,
+                        altAccounts: mrow.parsedAlts
+                    }, function(res) {
+                        members.setProperty(idx, "memberId", res.primary.id || "")
+                        members.setProperty(idx, "nick", res.primary.nick || "")
+                        members.setProperty(idx, "tag", res.primary.tag || "")
+                        members.setProperty(idx, "iconUrl", res.primary.iconUrl || "")
+                        members.setProperty(idx, "altAccountsJson", JSON.stringify(res.altAccounts || []))
+                    })
+                }
+            }
+            Rectangle {
+                Layout.preferredWidth: 26
+                Layout.preferredHeight: 26
+                radius: 6
+                color: "transparent"
+                Text {
+                    anchors.centerIn: parent
+                    text: Icons.glyph("close")
+                    color: members.count > 2 ? Theme.red : Theme.textMuted
+                    font.pixelSize: 16
+                }
                 MouseArea {
-                    anchors.fill: parent; anchors.margins: -6
+                    anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: { if (members.count > 2) members.remove(mrow.index); else root.errorText = "Um time precisa de pelo menos 2 jogadores." }
+                    onClicked: {
+                        if (members.count > 2)
+                            members.remove(mrow.index)
+                        else
+                            root.errorText = "Um time precisa de pelo menos 2 jogadores."
+                    }
                 }
             }
         }
     }
+
+    AthleteAccountsDialog { id: accountsDialog }
 
     Text { visible: root.errorText !== ""; text: root.errorText; color: Theme.red; font.pixelSize: Theme.fontSm; Layout.fillWidth: true; wrapMode: Text.WordWrap }
     RowLayout {

@@ -7,11 +7,12 @@
 
 MockLcuBridge::MockLcuBridge(QObject *parent) : ILcuBridge(parent)
 {
-    // A ordem oficial vem do mesmo JSON usado pela UI (fonte única de verdade).
-    QFile f(":/mock/draft.json");
-    if (f.open(QIODevice::ReadOnly))
-        for (const QJsonValue &v : QJsonDocument::fromJson(f.readAll()).object().value("order").toArray())
-            m_order << v.toString();
+    m_order = {
+        "B:ban:0", "R:ban:0", "B:ban:1", "R:ban:1", "B:ban:2", "R:ban:2",
+        "B:pick:0", "R:pick:0", "R:pick:1", "B:pick:1", "B:pick:2", "R:pick:2",
+        "R:ban:3", "B:ban:3", "R:ban:4", "B:ban:4",
+        "R:pick:3", "B:pick:3", "B:pick:4", "R:pick:4",
+    };
 
     // Roteiro do draft simulado (ids do Data Dragon-like).
     m_allyBans   = {"syndra", "jhin", "viego", "fiora", "nautilus"};
