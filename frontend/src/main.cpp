@@ -133,9 +133,10 @@ int main(int argc, char *argv[])
         draft.setTeamId(id);
         training.setTeamId(id);
     });
-    // Sincroniza a temporada selecionada entre Analise e Historico de Partidas.
+    // Sincroniza a temporada selecionada entre Analise, Historico e Treino.
     QObject::connect(&analysis, &AnalysisController::seasonChanged, &app, [&] {
         matches.setSeason(analysis.season());
+        training.setSeason(analysis.season());
     });
 
     qmlRegisterSingletonInstance("Lider.Core", 1, 0, "App", &appCtl);

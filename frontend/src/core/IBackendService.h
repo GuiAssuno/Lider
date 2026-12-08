@@ -45,7 +45,8 @@ public:
         MatchList,           ///< payload: { matches:[...], total, offset, limit, hasMore }
         MatchDetail,         ///< payload: detalhe completo da partida (10 jogadores, itens, ouro, danos, skills)
         TeamSummary,         ///< payload: { totalMatches, wins, winRate, updatedAt, groups[], recentMatches[] }
-        SaveAthleteAccounts  ///< payload: { team:{...}, playerId }
+        SaveAthleteAccounts, ///< payload: { team:{...}, playerId }
+        SyncAthleteTraining  ///< payload: relatório completo de treino após sincronizar contas do atleta
     };
     Q_ENUM(Endpoint)
 
@@ -85,7 +86,10 @@ public:
     virtual void analyzeDraft(const QString &teamId, const QVariantMap &draft) = 0;
 
     // ---- Treino (RF-T01..T03) -----------------------------------------------
-    virtual void fetchTraining(const QString &teamId) = 0;
+    virtual void fetchTraining(const QString &teamId, const QString &playerId = {},
+                               const QString &season = {}) = 0;
+    virtual void syncAthleteTraining(const QString &teamId, const QString &playerId,
+                                     const QString &season = {}) = 0;
 
     // ---- Historico e sincronizacao de partidas (RF-L12 / RF-A05) ------------
     virtual void syncMatchHistory(const QString &teamId, const QString &season = {},

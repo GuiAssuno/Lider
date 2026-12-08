@@ -205,10 +205,28 @@ void HttpBackendService::analyzeDraft(const QString &teamId, const QVariantMap &
                  QJsonObject::fromVariantMap(draft), true, true, false});
 }
 
-void HttpBackendService::fetchTraining(const QString &teamId)
+void HttpBackendService::fetchTraining(const QString &teamId, const QString &playerId,
+                                       const QString &season)
 {
-    Q_UNUSED(teamId)
-    emit requestFailed(Endpoint::Training, tr("Treino ainda não disponível neste servidor."));
+    QString path = QStringLiteral("/teams/%1/training").arg(encodedPathSegment(teamId));
+    QStringList qs;
+    if (!playerId.trimmed().isEmpty())
+        qs.append(QStringLiteral("player_id=") + encodedPathSegment(playerId));
+    if (!season.trimmed().isEmpty())
+        qs.append(QStringLiteral("season=") + encodedPathSegment(season));
+    if (!qs.isEmpty())
+        path += QLatin1Char('?') + qs.join(QLatin1Char('&'));
+    sendRequest({Endpoint::Training, "GET", path, {}, false, true, false});
+}
+
+void HttpBackendService::syncAthleteTraining(const QString &teamId, const QString &playerId,
+                                             const QString &season)
+{
+    QString path = QStringLiteral("/teams/%1/training/athletes/%2/sync")
+                       .arg(encodedPathSegment(teamId), encodedPathSegment(playerId));
+    if (!season.trimmed().isEmpty())
+        path += QStringLiteral("?season=") + encodedPathSegment(season);
+    sendRequest({Endpoint::SyncAthleteTraining, "POST", path, {}, false, true, false});
 }
 
 void HttpBackendService::syncMatchHistory(const QString &teamId, const QString &season, bool deep)
@@ -257,7 +275,9 @@ void HttpBackendService::sendRequest(const PendingRequest &req)
     }
 
     const bool isUpload = !req.uploadFilePath.isEmpty();
-    const bool slowEndpoint = isUpload || req.endpoint == Endpoint::SyncHistory;
+    const bool slowEndpoint = isUpload
+                              || req.endpoint == Endpoint::SyncHistory
+                              || req.endpoint == Endpoint::SyncAthleteTraining;
 
     QNetworkRequest netReq(QUrl(m_baseUrl + req.path));
     netReq.setTransferTimeout(slowEndpoint ? kUploadTimeoutMs : kDefaultTimeoutMs);

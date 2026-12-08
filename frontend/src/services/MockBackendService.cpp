@@ -372,10 +372,22 @@ QVariantMap MockBackendService::computeDraftAnalysis(const QVariantMap &draft) c
 }
 
 // --------------------------------------------------------------- Treino -----
-void MockBackendService::fetchTraining(const QString &teamId)
+void MockBackendService::fetchTraining(const QString &teamId, const QString &playerId,
+                                       const QString &season)
 {
     Q_UNUSED(teamId)
-    reply(Endpoint::Training, loadJson(":/mock/training.json"), 400);
+    Q_UNUSED(playerId)
+    Q_UNUSED(season)
+    reply(Endpoint::Training, loadJson(":/mock/training.json"), 250);
+}
+
+void MockBackendService::syncAthleteTraining(const QString &teamId, const QString &playerId,
+                                             const QString &season)
+{
+    Q_UNUSED(teamId)
+    Q_UNUSED(playerId)
+    Q_UNUSED(season)
+    reply(Endpoint::SyncAthleteTraining, loadJson(":/mock/training.json"), 300);
 }
 
 void MockBackendService::syncMatchHistory(const QString &teamId, const QString &season, bool deep)

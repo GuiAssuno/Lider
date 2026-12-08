@@ -161,7 +161,7 @@ backend/
 │   │   ├── matches.py            # [Atual - Etapa 5] POST /teams/{id}/sync, GET /teams/{id}/matches, GET /teams/{id}/matches/{match_id}
 │   │   ├── analysis.py           # [Atual - Etapa 6] GET /teams/{id}/analysis, GET /teams/{id}/players/{puuid}/stats (por temporada)
 │   │   ├── draft.py              # [Atual] GET /draft/catalog, POST /teams/{id}/draft/analyze
-│   │   ├── training.py           # [Etapa 10] GET /teams/{id}/training, CRUD /teams/{id}/goals
+│   │   ├── training.py           # [Atual] GET /teams/{id}/training, POST /teams/{id}/training/athletes/{puuid}/sync
 │   │   └── config.py             # [Etapa 11] GET /client/config (versão mínima, canal, interruptores remotos)
 │   └── services/                 # Regras de negócio e consultas SQL parametrizadas
 │       ├── __init__.py           # [Atual - Etapa 2]
@@ -175,7 +175,7 @@ backend/
 │       ├── match_service.py      # [Atual - Etapa 5] Coleta incremental por temporada (equipe + solo, rate-limit safe), paginação e detalhe
 │       ├── analysis_service.py   # [Atual - Etapa 6] Estatísticas persistidas da temporada (time, membros, campeões com mais derrotas e recordes)
 │       ├── draft_engine.py       # [Atual] Motor real de classificação de composição, counters inimigos e sugestões (Data Dragon + eixos)
-│       └── training_service.py   # [Etapa 10] Diagnósticos, metas sustentadas e evolução
+│       └── training_service.py   # [Atual] Análise individual Micro/Macro Play, erros explicados, plano de treino e metas reais
 ├── storage/                      # [Etapa 4] Armazenamento local em dev (ignorado no Git)
 │   └── logos/                    # Arquivos <uuid>.webp servidos em desenvolvimento
 ├── migrations/                   # Scripts SQL versionados aplicados em ordem numérica

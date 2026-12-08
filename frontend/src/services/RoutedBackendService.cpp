@@ -21,6 +21,8 @@ RoutedBackendService::RoutedBackendService(IBackendService *realService,
           Endpoint::PlayerStats,
           Endpoint::DraftCatalog,
           Endpoint::DraftAnalysis,
+          Endpoint::Training,
+          Endpoint::SyncAthleteTraining,
           Endpoint::SyncHistory,
           Endpoint::MatchList,
           Endpoint::MatchDetail,
@@ -119,9 +121,16 @@ void RoutedBackendService::analyzeDraft(const QString &teamId, const QVariantMap
     targetFor(Endpoint::DraftAnalysis)->analyzeDraft(teamId, draft);
 }
 
-void RoutedBackendService::fetchTraining(const QString &teamId)
+void RoutedBackendService::fetchTraining(const QString &teamId, const QString &playerId,
+                                         const QString &season)
 {
-    targetFor(Endpoint::Training)->fetchTraining(teamId);
+    targetFor(Endpoint::Training)->fetchTraining(teamId, playerId, season);
+}
+
+void RoutedBackendService::syncAthleteTraining(const QString &teamId, const QString &playerId,
+                                               const QString &season)
+{
+    targetFor(Endpoint::SyncAthleteTraining)->syncAthleteTraining(teamId, playerId, season);
 }
 
 void RoutedBackendService::syncMatchHistory(const QString &teamId, const QString &season, bool deep)

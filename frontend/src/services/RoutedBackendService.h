@@ -39,7 +39,10 @@ public:
                           const QString &season = {}) override;
     void fetchDraftCatalog() override;
     void analyzeDraft(const QString &teamId, const QVariantMap &draft) override;
-    void fetchTraining(const QString &teamId) override;
+    void fetchTraining(const QString &teamId, const QString &playerId = {},
+                       const QString &season = {}) override;
+    void syncAthleteTraining(const QString &teamId, const QString &playerId,
+                             const QString &season = {}) override;
     void syncMatchHistory(const QString &teamId, const QString &season = {},
                           bool deep = false) override;
     void fetchMatches(const QString &teamId, int offset = 0, int limit = 20,
